@@ -4,7 +4,7 @@ Branch `feature-update` memuat workflow internal terbaru. Daftar pekerjaan yang 
 
 Database TransRent yang dikonfigurasi lokal diverifikasi read-only pada22Okt: migration010–016 terpasang dan duplikasi GPS0. Pemilik sudah menjalankan perbaikan GPS dan bundle015–016; tidak ada SQL pending untuk database tersebut. Git checkout/push tidak menjalankan migration. Untuk database baru/lain, periksa versi dan ikuti [handoff SQL](docs/SQL_EDITOR_HANDOFF.md).
 
-Simulasi Supabase21Okt mencatat15tahapPASS melalui UI dan API aplikasi; pembayaran tetap INTERNAL_MANUAL, bukan bank/Midtrans. Evidence sanitasi ada di [hasil verifikasi](docs/verification/2026-10-21-hosted-workflows.json). Catatan di bawah bersifat historis jika statusnya bertentangan dengan bagian ini.
+Simulasi Supabase21Okt mencatat15tahapPASS melalui UI dan API aplikasi; pembayaran internal tetap tersedia sebagai default, dan integrasi Midtrans Sandbox kini dapat diaktifkan terpisah. Evidence sanitasi ada di [hasil verifikasi](docs/verification/2026-10-21-hosted-workflows.json). Catatan di bawah bersifat historis jika statusnya bertentangan dengan bagian ini.
 
 ---
 
@@ -16,7 +16,7 @@ Bundle membuat snapshot privat sebelum migrasi dan melewati versi yang sudah ter
 
 **Jangan jalankan `transrent-bootstrap.sql` pada database existing.** File itu hanya untuk database kosong, 001–016 tanpa seed. Bundle lama 010–014 tidak perlu diulang.
 
-Setelah migrasi: default pembayaran `INTERNAL_MANUAL`; checkout → deklarasi customer → review admin → receipt. Refund positif perlu pencatatan payout. Tidak ada uang nyata, bank atau Midtrans. Untuk GPS, isi `GPS_INGEST_TOKEN` acak minimal 32 karakter yang sama pada backend dan simulator. Undangan memakai Supabase Auth: atur `FRONTEND_ORIGIN`, redirect allowlist dan email provider sebelum mencoba akun nyata. Foto masih placeholder opsional; lihat `docs/DEFERRED_PHOTO_VALIDATION.md`.
+Setelah migrasi: default pembayaran `INTERNAL_MANUAL`; checkout → deklarasi customer → review admin → receipt. Untuk menggunakan Midtrans Sandbox, ikuti bagian konfigurasi di bawah. Refund positif perlu pencatatan payout. Untuk GPS, isi `GPS_INGEST_TOKEN` acak minimal 32 karakter yang sama pada backend dan simulator. Undangan memakai Supabase Auth: atur `FRONTEND_ORIGIN`, redirect allowlist dan email provider sebelum mencoba akun nyata. Foto masih placeholder opsional; lihat `docs/DEFERRED_PHOTO_VALIDATION.md`.
 
 Rincian logika dan file: `docs/IMPLEMENTATION_CHANGES.txt`. Pengujian lokal tidak membuktikan migrasi hosted, koneksi paralel, email atau PostGIS nyata. Backend menolak write 503 sampai marker 015–016 lengkap.
 
@@ -148,6 +148,16 @@ SUPABASE_STORAGE_BUCKET=transrent-files
 
 Jika `.env` tidak ada, backend tetap bisa dijalankan dalam mode demo in-memory. Data demo akan reset ketika backend restart.
 
+## Midtrans Sandbox
+
+Integrasi Snap Sandbox memakai Server Key hanya di backend dan Client Key di frontend. Jalankan `supabase/migrations/017_midtrans_sandbox.sql` sekali setelah migration 016 pada project Supabase yang dipakai backend; SQL tersebut belum dijalankan otomatis oleh aplikasi.
+
+Isi `backend/.env` dengan `PAYMENT_MODE=MIDTRANS_SANDBOX`, `MIDTRANS_SERVER_KEY`, `MIDTRANS_IS_PRODUCTION=false`, dan `MIDTRANS_ENABLED_PAYMENTS=other_qris`. Isi Client Key di `frontend/.env` sebagai `VITE_MIDTRANS_CLIENT_KEY` atau `MIDTRANS_CLIENT_KEY`, lalu restart backend dan frontend. Jangan memasukkan Server Key ke frontend atau commit file `.env`.
+
+Nilai `other_qris` menampilkan QRIS generik saja. Pastikan channel QRIS GoPay atau ShopeePay sudah aktif di dashboard Midtrans; bila ingin QRIS GoPay yang mengikuti alur GoPay/QRIS, gunakan `gopay` sebagai nilainya.
+
+Customer membuat reservasi atau tagihan denda dari aplikasi, lalu Snap.js membuka checkout Sandbox. Status pembayaran disinkronkan melalui endpoint backend; untuk webhook otomatis, arahkan Notification URL Midtrans ke `POST /api/webhooks/midtrans` melalui URL HTTPS yang dapat dijangkau Midtrans. Saat backend berjalan di localhost tanpa tunnel, tombol **Perbarui status** dapat dipakai setelah transaksi diselesaikan di simulator Sandbox.
+
 ## Supabase setup
 
 Untuk **database yang sudah ada**, gunakan [panduan SQL Editor](docs/SQL_EDITOR_HANDOFF.md): preflight → backup → migration 010 → 011 → 012 → verify. Jangan replay migration/seed lama. Agen tidak menjalankan SQL live; pemilik menjalankan skrip final melalui SQL Editor.
@@ -179,7 +189,7 @@ See [docs/TRANSRENT_REQUIREMENT_V1.md](docs/TRANSRENT_REQUIREMENT_V1.md) for the
 
 - WhatsApp API and notifications
 - Geofencing
-- Midtrans integration
+- Midtrans Production and live settlement
 - Real GPS hardware
 - Production deployment
 - Automated damage detection
@@ -189,7 +199,7 @@ See [docs/TRANSRENT_REQUIREMENT_V1.md](docs/TRANSRENT_REQUIREMENT_V1.md) for the
 1. Supabase error classification dan health check database.
 2. Swagger UI/OpenAPI untuk seluruh endpoint utama.
 3. Supabase Storage adapter dengan fallback demo, lifecycle maintenance, dan expiry reservation otomatis setiap 60 detik.
-4. Payment abstraction saat ini tetap `SIMULATED_GATEWAY`; Midtrans dapat dipasang tanpa mengubah flow reservation.
+4. Payment abstraction mendukung ledger internal, legacy simulator, dan Midtrans Snap Sandbox tanpa mengubah flow reservation.
 5. Role check, company isolation, optional `GPS_INGEST_TOKEN`, diagnostik GPS, dan unit test domain.
 6. Migration, `.env.example`, README, dan checklist demo.
 7. Hardening lanjutan yang masih membutuhkan environment/keputusan eksternal: sinkronisasi jam mesin, pembersihan duplicate GPS di project Supabase, kredensial Midtrans, dan deployment.

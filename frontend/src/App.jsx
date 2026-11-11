@@ -101,7 +101,7 @@ const navByRole = {
 };
 
 const pageMeta = {
-  PAYMENTS:['Transaksi','Tagihan, pemeriksaan pembayaran dan pencatatan refund internal.'],
+  PAYMENTS:['Transaksi','Checkout provider aktif, status pembayaran dan pencatatan refund.'],
   MASTER:['Data master','Kelola cabang, perangkat GPS, kendaraan dan tarif.'],
   INVITATIONS:['Undangan admin','Lanjutkan setup dan undang ulang Admin Rental.'],
   SEARCH: ['Cari kendaraan', 'Temukan kendaraan yang tersedia dari perusahaan rental terdekat.'],
@@ -256,6 +256,7 @@ function Workspace({ session, onLogout, onSessionUpdated }) {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState(null);
   const [lastRefresh, setLastRefresh] = useState(new Date());
+  const trackingVisible = actor.role === 'CUSTOMER' ? page === 'RENTALS' : page === 'TRACKING';
 
   const notify = useCallback((type, text) => {
     setToast({ type, text });
@@ -274,7 +275,7 @@ function Workspace({ session, onLogout, onSessionUpdated }) {
     if (getSession()?.user?.id !== actor.id) return;
     setBusy(true);
     const isCentral=actor.role==='CENTRAL_ADMIN',isAdmin=['CENTRAL_ADMIN','RENTAL_ADMIN'].includes(actor.role),isOperations=isAdmin||actor.role==='STAFF';
-    const requests=[['me','/auth/me','user'],['reservations','/reservations','reservations'],['rentals','/rentals','rentals'],['tracking','/tracking/vehicles','vehicles'],['companies',isCentral?'/admin/companies':'/companies','companies'],
+    const requests=[['me','/auth/me','user'],['reservations','/reservations','reservations'],['rentals','/rentals','rentals'],...(trackingVisible?[['tracking','/tracking/vehicles','vehicles']]:[]),['companies',isCentral?'/admin/companies':'/companies','companies'],
       ...(isAdmin?[['summary','/admin/summary','summary'],['orders','/payment-orders','orders']]:actor.role==='CUSTOMER'?[['orders','/payment-orders','orders']]:[]),
       ...(isCentral?[['customers','/admin/customers','customers']]:[]),...(isOperations?[['fleet','/admin/fleet','fleet'],['maintenance','/maintenance','maintenance']]:[]),
       ...(isAdmin?[['agreements',isCentral?'/admin/gps-agreements':'/rental/gps-agreements','agreements']]:[])];
@@ -284,16 +285,17 @@ function Workspace({ session, onLogout, onSessionUpdated }) {
     results.forEach((result,i)=>{const [key,,field]=requests[i];if(result.status==='fulfilled'){if(key==='me')syncSessionUser(result.value.user);else next[key]=result.value[field];}else errors.push(`${key}: ${result.reason.message}`);});
     setData(current=>({...current,...next,loadErrors:errors,agreementError:errors.find(e=>e.startsWith('agreements:'))||null}));
     setLastRefresh(new Date());setBusy(false);
-  }, [actor.role, syncSessionUser]);
+  }, [actor.role, syncSessionUser, trackingVisible]);
 
   useEffect(() => { loadData(); }, [loadData]);
 
   useEffect(() => {
+    if (actor.role === 'CUSTOMER' && page === 'SEARCH') return undefined;
     const refreshTimer = window.setInterval(() => {
       loadData();
     }, 10_000);
     return () => window.clearInterval(refreshTimer);
-  }, [loadData]);
+  }, [actor.role, page, loadData]);
 
   const runAction = async (action, successMessage) => {
     try {
@@ -320,7 +322,7 @@ function Workspace({ session, onLogout, onSessionUpdated }) {
           {navItems.map(([key, label, icon]) => <button key={key} title={label} aria-label={label} className={`nav-button ${page === key ? 'active' : ''}`} onClick={() => setPage(key)}><span className="nav-icon">{icon}</span><span>{label}</span></button>)}
         </nav>
         <div className="sidebar-bottom">
-          <div className="security-note"><span>⌁</span><div><strong>Transaksi internal</strong><small>Belum terhubung penyedia pembayaran.</small></div></div>
+          <div className="security-note"><span>⌁</span><div><strong>Payment gateway</strong><small>Status mengikuti provider backend.</small></div></div>
           <div className="user-mini"><div className="avatar">{actor.name?.slice(0, 1).toUpperCase()}</div><div className="user-mini-copy"><strong>{actor.name}</strong><small>{roleLabels[actor.role]}</small></div><button title="Keluar" onClick={onLogout}>↪</button></div>
         </div>
       </aside>
@@ -414,7 +416,7 @@ function ReservationPanel({ vehicle, filters, onCreated, onNotify, onClose }) {
     setBusy(true);
     try {
       await api('/reservations', { method: 'POST', body: JSON.stringify({ vehicleId: vehicle.id, startDate: filters.startDate, endDate: filters.endDate, pickupMode, deliveryAddress: delivery.address, deliveryLatitude: delivery.latitude, deliveryLongitude: delivery.longitude, recipientPhone: delivery.recipientPhone, deliveryNotes: delivery.notes }) });
-      onNotify('success', 'Reservasi dibuat. Silakan selesaikan simulasi pembayaran.');
+      onNotify('success', 'Reservasi dibuat. Silakan lanjutkan pembayaran.');
       onCreated();
     } catch (error) { onNotify('danger', error.message); } finally { setBusy(false); }
   };
@@ -431,8 +433,8 @@ function CustomerReservations({ reservations, onRefresh, onNotify }) {
   const [finance, setFinance] = useState(null);
   const pay = async (id) => {
     try {
-      const result=await api(`/reservations/${id}/checkout`, { method: 'POST' });setOrder(result.order);
-      onNotify('success', 'Tagihan dibuat. Pencatatan customer akan diperiksa admin sebelum dianggap lunas.');
+      const result=await api(`/reservations/${id}/checkout`, { method: 'POST' });setOrder({...result.order,checkout:result.checkout});
+      onNotify('success', result.checkout ? 'Checkout Midtrans dibuka.' : 'Tagihan dibuat.');
       onRefresh();
       return true;
     } catch (error) {
@@ -779,12 +781,15 @@ function SignaturePad({ onChange }) {
 }
 
 function MapPanel({ results = [], locations = [] }) {
-  const markers = [...results.map((item) => ({ latitude: item.branch.latitude, longitude: item.branch.longitude, label: item.branch.name, detail: `${item.company.name} · ${item.distanceKm} km` })), ...locations];
-  const center = markers[0] ? [markers[0].latitude, markers[0].longitude] : [DEFAULT_LOCATION.latitude, DEFAULT_LOCATION.longitude];
+  const branchMarkers = results.map((item) => ({ latitude: item.branch.latitude, longitude: item.branch.longitude, label: item.branch.name, detail: `${item.company.name} · ${item.distanceKm} km`, distanceKm: Number(item.distanceKm) }));
+  const markers = [...branchMarkers, ...locations];
+  const nearestBranch = branchMarkers.reduce((nearest, marker) => marker.distanceKm < (nearest?.distanceKm ?? Infinity) ? marker : nearest, null);
+  const focusMarker = locations[0] || nearestBranch || markers[0];
+  const center = focusMarker ? [focusMarker.latitude, focusMarker.longitude] : [DEFAULT_LOCATION.latitude, DEFAULT_LOCATION.longitude];
   return <MapContainer center={center} zoom={12} scrollWheelZoom className="map"><MapRecenter center={center} /><TileLayer attribution="&copy; OpenStreetMap contributors" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />{markers.map((marker, index) => <CircleMarker key={`${marker.label}-${index}`} center={[marker.latitude, marker.longitude]} radius={8} pathOptions={{ color: locations.length ? '#2e8d79' : '#4c6fff', fillColor: locations.length ? '#4cbea4' : '#6f88ff', fillOpacity: 0.9 }}><Popup><strong>{marker.label}</strong><br />{marker.detail}</Popup></CircleMarker>)}</MapContainer>;
 }
 
-function MapRecenter({ center }) { const map = useMap(); useEffect(() => { map.setView(center); }, [center, map]); return null; }
+function MapRecenter({ center }) { const map = useMap(); const [latitude, longitude] = center; useEffect(() => { map.setView([latitude, longitude]); }, [latitude, longitude, map]); return null; }
 
 function ReservationDetailDrawer({ reservation, onClose, onPay, showCustomer = false }) {
   const vehicle = reservation.vehicle || {};

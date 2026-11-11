@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { listPaymentOrders,paymentAction,listMaster,saveMaster } from './operations.js';
+import { applyMidtransNotification, createMidtransCheckout, listPaymentOrders, paymentAction, listMaster, saveMaster, syncMidtransPayment } from './operations.js';
 import { listInvites,acceptInvite } from './invites.js';
 import { onlineTerms, termsHash, submitOnlineSimulation, downloadOnlineSimulation } from './mou-online.js';
 import path from 'node:path';
@@ -62,7 +62,7 @@ import {
   persistence
 } from './db.js';
 import { createOpenapiSpec } from './openapi.js';
-import { paymentProvider } from './payments.js';
+import { isMidtransEnabled, paymentProvider, verifyMidtransNotification } from './payments.js';
 
 dotenv.config();
 
@@ -132,6 +132,13 @@ app.use('/api', asyncRoute(async (request, response, next) => {
   next();
 }));
 
+app.post('/api/webhooks/midtrans', asyncRoute(async (request, response) => {
+  if (!isMidtransEnabled()) return response.status(503).json({ code: 'MIDTRANS_DISABLED', message: 'Mode pembayaran Midtrans belum diaktifkan.' });
+  if (!verifyMidtransNotification(request.body)) return response.status(401).json({ code: 'INVALID_MIDTRANS_SIGNATURE', message: 'Signature notifikasi Midtrans tidak valid.' });
+  await applyMidtransNotification(request.body);
+  response.json({ ok: true });
+}));
+
 app.post('/api/auth/demo-login', (request, response, next) => {
   try {
     response.json(loginDemo(request.body.email, request.body.password));
@@ -156,8 +163,24 @@ app.post('/api/auth/refresh', asyncRoute(async (request,response)=>response.json
 app.post('/api/auth/accept-invite', asyncRoute(async (request,response)=>response.json(await acceptInvite(request.body))));
 app.get('/api/admin/invitations',requireAuth,requireRoles('CENTRAL_ADMIN'),asyncRoute(async (request,response)=>response.json({invitations:await listInvites(request.actor)})));
 app.get('/api/payment-orders',requireAuth,requireRoles('CUSTOMER','RENTAL_ADMIN','CENTRAL_ADMIN'),asyncRoute(async (request,response)=>response.json({orders:await listPaymentOrders(request.actor)})));
-app.post('/api/reservations/:id/checkout',requireAuth,requireRoles('CUSTOMER'),asyncRoute(async (request,response)=>response.json({order:await paymentAction(request.actor,'CREATE_RESERVATION',request.params.id)})));
-app.post('/api/rentals/:id/fine-checkout',requireAuth,requireRoles('CUSTOMER'),asyncRoute(async (request,response)=>response.json({order:await paymentAction(request.actor,'CREATE_FINE',request.params.id)})));
+const checkoutResponse = async (actor, order) => {
+  if (!isMidtransEnabled()) return { order };
+  return createMidtransCheckout(actor, order.id);
+};
+app.post('/api/reservations/:id/checkout',requireAuth,requireRoles('CUSTOMER'),asyncRoute(async (request,response)=>{
+ const order=await paymentAction(request.actor,'CREATE_RESERVATION',request.params.id);
+ response.json(await checkoutResponse(request.actor,order));
+}));
+app.post('/api/rentals/:id/fine-checkout',requireAuth,requireRoles('CUSTOMER'),asyncRoute(async (request,response)=>{
+ const order=await paymentAction(request.actor,'CREATE_FINE',request.params.id);
+ response.json(await checkoutResponse(request.actor,order));
+}));
+app.post('/api/payment-orders/:id/checkout',requireAuth,requireRoles('CUSTOMER'),asyncRoute(async (request,response)=>{
+ response.json(await createMidtransCheckout(request.actor,request.params.id));
+}));
+app.post('/api/payment-orders/:id/sync',requireAuth,requireRoles('CUSTOMER','RENTAL_ADMIN','CENTRAL_ADMIN'),asyncRoute(async (request,response)=>{
+ response.json(await syncMidtransPayment(request.actor,request.params.id));
+}));
 for(const [path,action,roles] of [['declare','DECLARE',['CUSTOMER']],['approve','APPROVE',['RENTAL_ADMIN','CENTRAL_ADMIN']],['reject','REJECT',['RENTAL_ADMIN','CENTRAL_ADMIN']],['refund','REFUND_ORDER',['RENTAL_ADMIN','CENTRAL_ADMIN']]]){
  app.post(`/api/payment-orders/:id/${path}`,requireAuth,requireRoles(...roles),asyncRoute(async (request,response)=>response.json({order:await paymentAction(request.actor,action,request.params.id,request.body)})));
 }

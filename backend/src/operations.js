@@ -1,9 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { supabase } from './db.js';
+import { getDatabaseHealth, supabase } from './db.js';
 import { demoState } from './data/demoData.js';
 import { listFleet, getUser, simulatePayment, simulateFinePayment, mapDbBranch } from './data/store.js';
+import {
+  createSnapTransaction,
+  getMidtransTransactionStatus,
+  isMidtransEnabled,
+  midtransClientKey,
+  midtransEnvironment
+} from './payments.js';
 
-const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
+const fail=(status,messageOrCode,maybeMessage)=>{const error=Object.assign(new Error(maybeMessage||messageOrCode),{status});if(maybeMessage)error.code=messageOrCode;throw error;};
 const reason=(value,max=2000)=>{if(typeof value!=='string'||!value.trim()||value.trim().length>max)fail(400,`Isi referensi/catatan 1-${max} karakter.`);return value.trim();};
 const admin=(actor,company)=>{if(!['RENTAL_ADMIN','CENTRAL_ADMIN'].includes(actor.role)||actor.role!=='CENTRAL_ADMIN'&&actor.companyId!==company)fail(403,'Hanya admin perusahaan terkait.');};
 export const rpc = async(name,args)=>{
@@ -19,10 +26,149 @@ demoState.devices ||= demoState.vehicles.map(v=>({id:v.gpsDeviceId,companyId:v.c
 const mapOrder=o=>({...o,orderNumber:o.order_number||o.orderNumber,customerId:o.customer_id||o.customerId,companyId:o.company_id||o.companyId,reservationId:o.reservation_id||o.reservationId,rentalId:o.rental_id||o.rentalId,
  amount:Number(o.amount),expiresAt:o.expires_at||o.expiresAt,customerReference:o.customer_reference||o.customerReference,adminNotes:o.admin_notes||o.adminNotes,approvedBy:o.approved_by||o.approvedBy,
  declaredAt:o.declared_at||o.declaredAt,approvedAt:o.approved_at||o.approvedAt,createdAt:o.created_at||o.createdAt,payoutReference:o.payout_reference||o.payoutReference,
+ provider:o.provider,providerOrderId:o.provider_order_id||o.providerOrderId,providerTransactionId:o.provider_transaction_id||o.providerTransactionId,providerStatus:o.provider_status||o.providerStatus,
+ providerToken:o.provider_payload?.token||o.providerPayload?.token||o.providerToken,providerRedirectUrl:o.provider_payload?.redirectUrl||o.providerPayload?.redirectUrl||o.providerRedirectUrl,providerEnvironment:o.provider_payload?.environment||o.providerPayload?.environment||o.providerEnvironment,
  status:['PENDING','DECLARED'].includes(o.status)&&new Date(o.expires_at||o.expiresAt)<=new Date()?'EXPIRED':o.status});
 export const listPaymentOrders=async actor=>{
  if(supabase){let q=supabase.from('payment_orders').select('*').order('created_at',{ascending:false});if(actor.role==='CUSTOMER')q=q.eq('customer_id',actor.id);else if(actor.role!=='CENTRAL_ADMIN'){if(!actor.companyId)return [];q=q.eq('company_id',actor.companyId);}return checked(await q).map(mapOrder);}
  return demoState.paymentOrders.filter(o=>actor.role==='CUSTOMER'?o.customerId===actor.id:actor.role==='CENTRAL_ADMIN'||o.companyId===actor.companyId).map(mapOrder).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+};
+
+const gatewayRpc = async (name, args) => {
+ if(!supabase) fail(503,'MIDTRANS_DATABASE_REQUIRED','Midtrans membutuhkan persistence Supabase dan migration 017.');
+ const {data,error}=await supabase.rpc(name,args);
+ if(error?.code==='PGRST202')fail(503,'MIDTRANS_MIGRATION_REQUIRED','Jalankan supabase/migrations/017_midtrans_sandbox.sql melalui SQL Editor sebelum mengaktifkan Midtrans.');
+ if(error&&/^PT\d{3}$/.test(error.code))fail(Number(error.code.slice(2)),error.message);
+ if(error?.code==='23505')fail(409,'PAYMENT_CONFLICT','Transaksi pembayaran sudah diproses atau bertabrakan.');
+ if(error)fail(502,error.message);
+ return data;
+};
+
+const requireMidtransSchema = async () => {
+ if(!supabase)return;
+ const health=await getDatabaseHealth();
+ if(!health.reachable)fail(503,health.code||'DATABASE_UNAVAILABLE',health.message||'Database belum dapat dihubungi.');
+ if(!health.midtransSchemaReady)fail(503,'MIDTRANS_MIGRATION_REQUIRED','Jalankan supabase/migrations/017_midtrans_sandbox.sql melalui SQL Editor sebelum mengaktifkan Midtrans.');
+};
+
+const assertPaymentOrderAccess = (actor, order) => {
+ if(!order)fail(404,'Tagihan tidak ditemukan.');
+ if(actor.role==='CUSTOMER'&&order.customerId!==actor.id)fail(404,'Tagihan tidak ditemukan.');
+ if(actor.role!=='CUSTOMER'&&actor.role!=='CENTRAL_ADMIN'&&actor.companyId!==order.companyId)fail(403,'Akses lintas perusahaan tidak diizinkan.');
+};
+
+const getPaymentOrderForActor = async (actor, id) => {
+ let raw;
+ if(supabase){
+  const result=await supabase.from('payment_orders').select('*').eq('id',id).maybeSingle();
+  if(result.error)fail(502,result.error.message);
+  raw=result.data;
+ }else raw=demoState.paymentOrders.find((order) => order.id === id);
+ assertPaymentOrderAccess(actor, raw ? mapOrder(raw) : null);
+ return raw ? mapOrder(raw) : raw;
+};
+
+const attachMidtransOrder = async (actor, order, checkout) => {
+ const providerOrderId = order.providerOrderId || order.orderNumber;
+ const providerPayload={providerOrderId,providerStatus:'CHECKOUT_CREATED',token:checkout.token,redirectUrl:checkout.redirectUrl,environment:checkout.environment};
+ if(supabase){
+  return mapOrder(await gatewayRpc('transrent_midtrans_attach',{
+   p_actor:actor.id,
+   p_order_id:order.id,
+   p_payload:providerPayload
+  }));
+ }
+ const raw=demoState.paymentOrders.find((item)=>item.id===order.id);
+ if(!raw)fail(404,'Tagihan tidak ditemukan.');
+ Object.assign(raw,{provider:'MIDTRANS',providerOrderId,providerStatus:'CHECKOUT_CREATED',providerPayload});
+ return mapOrder(raw);
+};
+
+export const createMidtransCheckout = async (actor, orderId) => {
+ if(!isMidtransEnabled())fail(501,'MIDTRANS_DISABLED','Mode pembayaran Midtrans belum diaktifkan.');
+ await requireMidtransSchema();
+ const order=await getPaymentOrderForActor(actor,orderId);
+ if(!order)fail(404,'Tagihan tidak ditemukan.');
+ if(!['PENDING','DECLARED'].includes(order.status)){
+  if(order.status==='PAID')return {order};
+  fail(409,'Tagihan tidak dapat dibuka karena statusnya sudah berubah.');
+ }
+ if(order.providerOrderId&&(order.providerToken||order.providerRedirectUrl)){
+  return {order,checkout:{token:order.providerToken||null,redirectUrl:order.providerRedirectUrl||null,clientKey:midtransClientKey(),environment:order.providerEnvironment||midtransEnvironment}};
+ }
+ const checkout=await createSnapTransaction({
+  orderId:order.providerOrderId||order.orderNumber,
+  amount:order.amount,
+  itemName:order.purpose==='FINE'?'Pelunasan selisih denda TransRent':'Reservasi kendaraan TransRent',
+  customer:actor
+ });
+ const updated=await attachMidtransOrder(actor,order,checkout);
+ return {order:updated,checkout:{...checkout,clientKey:midtransClientKey(),environment:midtransEnvironment}};
+};
+
+const applyMidtransDemoNotification = (payload) => {
+ const order=demoState.paymentOrders.find((item)=>item.orderNumber===payload.order_id||item.providerOrderId===payload.order_id);
+ if(!order)fail(404,'Order Midtrans tidak ditemukan.');
+ if(Number(payload.gross_amount)!==Number(order.amount))fail(400,'Nominal notifikasi Midtrans tidak sama dengan tagihan.');
+ const status=String(payload.transaction_status||'').toLowerCase();
+ Object.assign(order,{provider:'MIDTRANS',providerOrderId:payload.order_id,providerTransactionId:payload.transaction_id||order.providerTransactionId,providerStatus:status});
+ if(order.status==='PAID')return mapOrder(order);
+ if(['capture','settlement'].includes(status)&&String(payload.status_code)==='200'){
+  if(order.purpose==='RESERVATION'){
+   const reservation=demoState.reservations.find((item)=>item.id===order.reservationId);
+   if(!reservation)fail(404,'Reservasi pembayaran tidak ditemukan.');
+   if(reservation.status!=='PENDING_PAYMENT'&&!['CONFIRMED','RENTED','COMPLETED'].includes(reservation.status))fail(409,'Reservasi tidak dapat diselesaikan.');
+   if(!demoState.payments.some((payment)=>payment.reservationId===reservation.id&&payment.status==='PAID')){
+    const paidAt=new Date().toISOString();
+    demoState.payments.push({id:randomUUID(),reservationId:reservation.id,provider:'MIDTRANS',providerReference:payload.transaction_id||payload.order_id,amount:order.amount,status:'PAID',paidAt});
+    reservation.status='CONFIRMED';reservation.paidAt=paidAt;
+   }
+  }else{
+   const rental=demoState.rentals.find((item)=>item.id===order.rentalId);
+   if(!rental)fail(404,'Rental pembayaran tidak ditemukan.');
+   if(!rental.finePayment){
+    const totalFine=demoState.fines.filter((fine)=>fine.rentalId===rental.id&&fine.status!=='CANCELLED').reduce((sum,fine)=>sum+Number(fine.amount||0),0);
+    const reservation=demoState.reservations.find((item)=>item.id===rental.reservationId);
+    const due=Math.max(0,totalFine-Number(reservation?.depositAmount||0));
+    if(due!==Number(order.amount))fail(409,'Nominal pelunasan denda berubah.');
+    rental.finePayment={id:randomUUID(),provider:'MIDTRANS',providerReference:payload.transaction_id||payload.order_id,amount:due,status:'PAID',paidAt:new Date().toISOString()};
+    demoState.fines.filter((fine)=>fine.rentalId===rental.id&&fine.status!=='CANCELLED').forEach((fine)=>{fine.status='APPROVED';});
+   }
+  }
+  order.status='PAID';order.approvedAt=order.approvedAt||new Date().toISOString();
+ }else if(status==='expire')order.status='EXPIRED';
+ else if(status==='cancel')order.status='CANCELLED';
+ else if(['deny','failure'].includes(status))order.status='REJECTED';
+ return mapOrder(order);
+};
+
+export const applyMidtransNotification = async (payload) => {
+ if(supabase){
+  await requireMidtransSchema();
+  return mapOrder(await gatewayRpc('transrent_midtrans_notification',{
+   p_order_number:String(payload.order_id||''),
+   p_transaction_id:payload.transaction_id||null,
+   p_transaction_status:payload.transaction_status||null,
+   p_status_code:String(payload.status_code||''),
+   p_gross_amount:Number(payload.gross_amount),
+   p_payload:payload
+  }));
+ }
+ return applyMidtransDemoNotification(payload);
+};
+
+export const syncMidtransPayment = async (actor, orderId) => {
+ if(!isMidtransEnabled())fail(501,'MIDTRANS_DISABLED','Mode pembayaran Midtrans belum diaktifkan.');
+ await requireMidtransSchema();
+ const order=await getPaymentOrderForActor(actor,orderId);
+ if(!order.providerOrderId)fail(409,'MIDTRANS_CHECKOUT_NOT_STARTED','Checkout Midtrans belum dibuat untuk tagihan ini.');
+ try{
+  const status=await getMidtransTransactionStatus(order.providerOrderId);
+  return {order:await applyMidtransNotification({...status,order_id:status.order_id||order.providerOrderId})};
+ }catch(error){
+  if(error.providerStatus===404)return {order,waiting:true};
+  throw error;
+ }
 };
 const balance=r=>Math.max(0,demoState.fines.filter(f=>f.rentalId===r.id&&f.status!=='CANCELLED').reduce((n,f)=>n+f.amount,0)-(demoState.reservations.find(s=>s.id===r.reservationId)?.depositAmount||0));
 export const paymentAction=async(actor,action,id,payload={})=>{

@@ -7,7 +7,56 @@ export function BusinessDialog({title,onClose,busy,children}){
  return <dialog ref={ref} className="modal-card business-dialog" aria-label={title} onCancel={e=>{e.preventDefault();if(!busy)onClose();}}><div className="drawer-header"><h3>{title}</h3><button type="button" className="close-button" aria-label="Tutup" disabled={busy} onClick={onClose}>×</button></div>{children}</dialog>;
 }
 const labels={PENDING:'Menunggu pencatatan customer',DECLARED:'Menunggu pemeriksaan admin',PAID:'Lunas',REJECTED:'Ditolak admin',EXPIRED:'Kedaluwarsa',CANCELLED:'Dibatalkan',REFUND_PENDING:'Menunggu refund',REFUNDED:'Refund tercatat'};
+const providerLabels={MIDTRANS:'Midtrans Sandbox',INTERNAL_MANUAL:'Pencatatan internal'};
+
+const loadSnapScript = (clientKey, environment = 'sandbox') => new Promise((resolve, reject) => {
+ if(window.snap)return resolve(window.snap);
+ if(!clientKey)return reject(new Error('Client Key Midtrans belum tersedia di frontend.'));
+ const existing=document.querySelector('script[data-transrent-midtrans="true"]');
+ if(existing){existing.addEventListener('load',()=>resolve(window.snap));existing.addEventListener('error',()=>reject(new Error('Snap.js Midtrans gagal dimuat.')));return;}
+ const script=document.createElement('script');
+ script.src=environment==='production'?'https://app.midtrans.com/snap/snap.js':'https://app.sandbox.midtrans.com/snap/snap.js';
+ script.dataset.clientKey=clientKey;script.dataset.transrentMidtrans='true';script.async=true;
+ script.onload=()=>window.snap?resolve(window.snap):reject(new Error('Snap.js Midtrans tidak menyediakan API checkout.'));
+ script.onerror=()=>reject(new Error('Snap.js Midtrans gagal dimuat.'));
+ document.head.appendChild(script);
+});
+
+export function MidtransPaymentDialog({order,checkout,onClose,onDone}){
+ const [current,setCurrent]=useState(order),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
+ const final=['PAID','REJECTED','EXPIRED','CANCELLED'].includes(current.status);
+ const sync=async()=>{
+  setBusy(true);setError('');
+  try{const result=await api(`/payment-orders/${current.id}/sync`,{method:'POST'});setCurrent(result.order);if(result.waiting)setMessage('Belum ada status final dari Midtrans. Coba lagi setelah simulator menyelesaikan transaksi.');else setMessage('Status pembayaran berhasil disinkronkan.');await onDone();}
+  catch(err){setError(err.message);}finally{setBusy(false);}
+ };
+ const openCheckout=async()=>{
+  setError('');
+  try{
+   const clientKey=checkout?.clientKey||import.meta.env.VITE_MIDTRANS_CLIENT_KEY;
+   if(checkout?.token&&clientKey){
+    const snap=await loadSnapScript(clientKey,checkout.environment);
+    snap.pay(checkout.token,{onSuccess:async()=>{setMessage('Pembayaran selesai di Snap. Meminta konfirmasi backend...');await sync();},onPending:async()=>{setMessage('Pembayaran masih pending.');await sync();},onError:()=>setError('Midtrans melaporkan pembayaran gagal.'),onClose:()=>setMessage('Checkout ditutup. Status dapat diperbarui dengan tombol di bawah.')});
+   }else if(checkout?.redirectUrl){window.open(checkout.redirectUrl,'transrent-midtrans','noopener,noreferrer');}
+   else setError('Token checkout Midtrans tidak tersedia.');
+  }catch(err){setError(err.message);}
+ };
+ useEffect(()=>{if(!final)openCheckout();},[]);
+ return <BusinessDialog title={`Checkout Midtrans · ${current.orderNumber}`} onClose={onClose} busy={busy}>
+  <div className="notice">Pembayaran berjalan di Midtrans {checkout?.environment==='production'?'Production':'Sandbox'}. Status lunas tetap ditentukan oleh webhook atau sinkronisasi backend.</div>
+  <div className="detail-pricing"><p>{current.purpose==='FINE'?'Pelunasan selisih denda':'Biaya sewa dan deposit'}</p><h2>{formatCurrency(current.amount)}</h2><p>Status: <strong>{labels[current.status]||current.status}</strong></p><p>Penyedia: {providerLabels[current.provider]||current.provider||'Midtrans'}</p><p>Batas waktu: {formatDateTime(current.expiresAt)}</p></div>
+  {message&&<div className="notice success">{message}</div>}{error&&<div className="notice danger" role="alert">{error}</div>}
+  <div className="modal-actions"><button type="button" className="secondary-button" disabled={busy||final} onClick={openCheckout}>Buka checkout lagi</button><button type="button" className="primary-button" disabled={busy} onClick={sync}>{busy?'Menyinkronkan...':'Perbarui status'}</button></div>
+  {final&&<p className="helper-text">Transaksi sudah memiliki status akhir. Anda dapat menutup dialog ini.</p>}
+ </BusinessDialog>;
+}
+
 export function PaymentDialog({order,actor,onClose,onDone}){
+ if(order.provider==='MIDTRANS'||order.checkout)return <MidtransPaymentDialog order={order} checkout={order.checkout} onClose={onClose} onDone={onDone} />;
+ return <InternalPaymentDialog order={order} actor={actor} onClose={onClose} onDone={onDone} />;
+}
+
+function InternalPaymentDialog({order,actor,onClose,onDone}){
  const [reference,setReference]=useState(''),[notes,setNotes]=useState(''),[decision,setDecision]=useState('approve'),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const customer=actor.role==='CUSTOMER',canDeclare=customer&&order.status==='PENDING',canReview=!customer&&order.status==='DECLARED',canRefund=!customer&&order.status==='REFUND_PENDING';
  const submit=async e=>{e.preventDefault();setBusy(true);setError('');try{await api(`/payment-orders/${order.id}/${canDeclare?'declare':canRefund?'refund':decision}`,{method:'POST',body:JSON.stringify({reference,notes})});await onDone();onClose();}catch(err){setError(err.message);}finally{setBusy(false);}};
@@ -26,16 +75,23 @@ export function PaymentDialog({order,actor,onClose,onDone}){
 }
 export function PaymentsPage({actor,orders,onRefresh,onNotify}){
  const [selected,setSelected]=useState(null);
- return <div className="page-stack"><div className="section-intro"><h2>Transaksi dan bukti pembayaran</h2><p>Tagihan internal, pemeriksaan admin, batas waktu dan refund. Belum ada integrasi pembayaran eksternal.</p></div>
+ const openOrder=async(order)=>{
+  try{
+   if(actor.role==='CUSTOMER'&&order.provider==='MIDTRANS'&&['PENDING','DECLARED'].includes(order.status)){
+    const result=await api(`/payment-orders/${order.id}/checkout`,{method:'POST'});setSelected({...result.order,checkout:result.checkout});
+   }else setSelected(order);
+  }catch(error){onNotify('danger',error.message);}
+ };
+ return <div className="page-stack"><div className="section-intro"><h2>Transaksi dan bukti pembayaran</h2><p>Kelola tagihan TransRent, checkout Midtrans Sandbox, status webhook dan pencatatan refund.</p></div>
   {!orders.length&&<div className="notice">Belum ada tagihan. Customer membuat tagihan dari reservasi atau pelunasan denda.</div>}
-  {orders.map(o=><article className="panel" key={o.id}><div className="panel-heading"><strong>{o.orderNumber}</strong><span className="soft-chip">{labels[o.status]||o.status}</span></div><p>{o.purpose==='FINE'?'Selisih denda':'Reservasi'} · {formatCurrency(o.amount)}</p><small>Dibuat {formatDateTime(o.createdAt)} · Batas {formatDateTime(o.expiresAt)}</small><p>{o.customerReference&&`Referensi: ${o.customerReference}`}</p><button className="secondary-button" onClick={()=>setSelected(o)}>{actor.role==='CUSTOMER'&&o.status==='PENDING'?'Buka pembayaran':o.status==='DECLARED'&&actor.role!=='CUSTOMER'?'Periksa pembayaran':'Lihat detail / bukti'}</button></article>)}
+  {orders.map(o=><article className="panel" key={o.id}><div className="panel-heading"><strong>{o.orderNumber}</strong><span className="soft-chip">{labels[o.status]||o.status}</span></div><p>{o.purpose==='FINE'?'Selisih denda':'Reservasi'} · {formatCurrency(o.amount)} · {providerLabels[o.provider]||o.provider}</p><small>Dibuat {formatDateTime(o.createdAt)} · Batas {formatDateTime(o.expiresAt)}</small><p>{o.customerReference&&`Referensi: ${o.customerReference}`}</p><button className="secondary-button" onClick={()=>openOrder(o)}>{actor.role==='CUSTOMER'&&o.provider==='MIDTRANS'&&['PENDING','DECLARED'].includes(o.status)?'Buka checkout Midtrans':actor.role==='CUSTOMER'&&o.status==='PENDING'?'Buka pembayaran':o.status==='DECLARED'&&actor.role!=='CUSTOMER'?'Periksa pembayaran':'Lihat detail / bukti'}</button></article>)}
   {selected&&<PaymentDialog actor={actor} order={selected} onClose={()=>setSelected(null)} onDone={async()=>{await onRefresh();onNotify('success','Status transaksi tersimpan.');}} />}
  </div>;
 }
 export function FineCheckout({target,actor,onClose,onRefresh,onNotify}){
  const [order,setOrder]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
- if(order)return <PaymentDialog actor={actor} order={order} onClose={onClose} onDone={async()=>{await onRefresh();onNotify('success','Pencatatan dikirim untuk pemeriksaan admin.');}} />;
- return <BusinessDialog title="Checkout selisih denda" busy={busy} onClose={onClose}><p>Total denda {formatCurrency(target.settlement?.fineTotal)}. Selisih setelah deposit: <strong>{formatCurrency(target.settlement?.balanceDue)}</strong>.</p>{error&&<div className="notice danger">{error}</div>}<form className="stack-form" onSubmit={async e=>{e.preventDefault();setBusy(true);try{const r=await api(`/rentals/${target.id}/fine-checkout`,{method:'POST'});setOrder(r.order);await onRefresh();}catch(err){setError(err.message);}finally{setBusy(false);}}}><label><input type="checkbox" required /> Saya menyetujui denda untuk diproses melalui tagihan internal.</label><button disabled={busy} className="primary-button">{busy?'Membuat tagihan...':'Buat tagihan pelunasan'}</button></form></BusinessDialog>;
+ if(order)return <PaymentDialog actor={actor} order={order} onClose={onClose} onDone={async()=>{await onRefresh();onNotify('success',order.provider==='MIDTRANS'?'Status pembayaran tersimpan.':'Pencatatan dikirim untuk pemeriksaan admin.');}} />;
+ return <BusinessDialog title="Checkout selisih denda" busy={busy} onClose={onClose}><p>Total denda {formatCurrency(target.settlement?.fineTotal)}. Selisih setelah deposit: <strong>{formatCurrency(target.settlement?.balanceDue)}</strong>.</p>{error&&<div className="notice danger">{error}</div>}<form className="stack-form" onSubmit={async e=>{e.preventDefault();setBusy(true);try{const r=await api(`/rentals/${target.id}/fine-checkout`,{method:'POST'});setOrder({...r.order,checkout:r.checkout});await onRefresh();}catch(err){setError(err.message);}finally{setBusy(false);}}}><label><input type="checkbox" required /> Saya menyetujui denda untuk diproses melalui checkout pembayaran.</label><button disabled={busy} className="primary-button">{busy?'Membuat checkout...':'Buat checkout'}</button></form></BusinessDialog>;
 }
 
 const empty={name:'',address:'',phone:'',latitude:-8.68,longitude:115.21,deviceCode:'',provider:'Internal',status:'READY',branchId:'',gpsDeviceId:'',plateNumber:'',type:'CAR',transmission:'Automatic',seats:4,year:new Date().getFullYear(),pricePerDay:0,deposit:0,companyId:''};
