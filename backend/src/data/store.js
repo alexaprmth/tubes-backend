@@ -298,11 +298,17 @@ const getCompaniesFromSupabase = async ({ includeAll = false } = {}) => {
   }));
 };
 
+const publicCompany = (company) => {
+  if (!company) return null;
+  const { id, name, legalName, phone, email, status, description, deliveryRadiusKm, branches } = company;
+  return { id, name, legalName, phone, email, status, description, deliveryRadiusKm, ...(branches ? { branches } : {}) };
+};
+
 export const getCompanies = async () => {
-  if (supabase) return getCompaniesFromSupabase();
-  return demoState.companies
+  const companies = supabase ? await getCompaniesFromSupabase() : demoState.companies
     .filter((company) => company.status === 'ACTIVE')
     .map(mapDemoCompanyForAdmin);
+  return companies.map(publicCompany);
 };
 
 const mapDemoCompanyForAdmin = (company) => {
@@ -773,7 +779,7 @@ const searchVehiclesFromSupabase = async ({ latitude, longitude, startDate, endD
 export const searchVehicles = async (params) => {
   const results = await (supabase ? searchVehiclesFromSupabase(params) : searchVehiclesDemo(params));
   // The public catalogue needs neither a registration number nor a tracker identifier.
-  return results.map(({ gpsDeviceId, plateNumber, ...vehicle }) => vehicle);
+  return results.map(({ gpsDeviceId, plateNumber, ...vehicle }) => ({ ...vehicle, company: publicCompany(vehicle.company) }));
 };
 
 const reservationSelect = `

@@ -100,6 +100,22 @@ const asyncRoute = (handler) => async (request, response, next) => {
   }
 };
 
+const staffVehicle = (vehicle) => {
+  if (!vehicle) return vehicle;
+  const { pricePerDay, deposit, depositAmount, gpsDeviceId, ...safe } = vehicle;
+  return safe;
+};
+const staffReservation = (reservation) => {
+  if (!reservation) return reservation;
+  const { rentalAmount, depositAmount, totalAmount, cancellation, ...safe } = reservation;
+  return { ...safe, vehicle: staffVehicle(reservation.vehicle) };
+};
+const staffRental = (rental) => {
+  if (!rental) return rental;
+  const { settlement, refund, ...safe } = rental;
+  return { ...safe, vehicle: staffVehicle(rental.vehicle), reservation: staffReservation(rental.reservation) };
+};
+
 app.get('/api/health', (request, response) => response.json({
   ok: true,
   service: 'transrent-backend',
@@ -259,7 +275,8 @@ app.get('/api/branches/search', asyncRoute(async (request, response) => {
 }));
 
 app.get('/api/reservations', requireAuth, requireRoles('CUSTOMER', 'STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
-  response.json({ reservations: await listReservations(request.actor) });
+  const reservations = await listReservations(request.actor);
+  response.json({ reservations: request.actor.role === 'STAFF' ? reservations.map(staffReservation) : reservations });
 }));
 
 app.post('/api/reservations', requireAuth, requireRoles('CUSTOMER'), asyncRoute(async (request, response) => {
@@ -291,7 +308,8 @@ app.post('/api/reservations/:id/handover', requireAuth, requireRoles('STAFF', 'R
 }));
 
 app.get('/api/rentals', requireAuth, requireRoles('CUSTOMER', 'STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
-  response.json({ rentals: await listRentals(request.actor) });
+  const rentals = await listRentals(request.actor);
+  response.json({ rentals: request.actor.role === 'STAFF' ? rentals.map(staffRental) : rentals });
 }));
 
 app.get('/api/rentals/:id/inspections', requireAuth, requireRoles('CUSTOMER', 'STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
@@ -318,7 +336,8 @@ app.post('/api/fines/:id/disputes', requireAuth, requireRoles('CUSTOMER'), async
 }));
 
 app.get('/api/tracking/vehicles', requireAuth, requireRoles('CUSTOMER', 'STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
-  response.json({ vehicles: await trackingVehicles(request.actor) });
+  const vehicles = await trackingVehicles(request.actor);
+  response.json({ vehicles: request.actor.role === 'STAFF' ? vehicles.map(item => ({ ...item, vehicle: staffVehicle(item.vehicle) })) : vehicles });
 }));
 
 app.get('/api/vehicles/:id/locations', requireAuth, requireRoles('CUSTOMER', 'STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
@@ -355,7 +374,7 @@ app.patch('/api/admin/customers/:id/verification', requireAuth, requireRoles('CE
   });
 }));
 
-app.get('/api/maintenance', requireAuth, requireRoles('STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
+app.get('/api/maintenance', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json({ maintenance: await listMaintenance(request.actor) });
 }));
 
@@ -363,11 +382,11 @@ app.get('/api/vehicle-obligations', requireAuth, requireRoles('RENTAL_ADMIN'), a
 app.post('/api/vehicle-obligations', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request,response) => response.status(201).json({ obligation: await createObligation(request.actor,request.body) })));
 app.patch('/api/vehicle-obligations/:id', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request,response) => response.json({ obligation: await finishObligation(request.actor,request.params.id,request.body) })));
 
-app.get('/api/admin/fleet', requireAuth, requireRoles('STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
+app.get('/api/admin/fleet', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json({ fleet: await listFleet(request.actor) });
 }));
 
-app.get('/api/admin/gps/diagnostics', requireAuth, requireRoles('STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
+app.get('/api/admin/gps/diagnostics', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json(await gpsDiagnostics(request.actor));
 }));
 

@@ -400,14 +400,14 @@ export const createOpenapiSpec = (serverUrl = 'http://localhost:4100') => ({
     },
     '/api/admin/fleet': {
       get: {
-        ...authOperation({ tags: ['Admin'], summary: 'Daftar armada dan status GPS' }),
-        responses: { 200: jsonResponse('Daftar armada') }
+        ...authOperation({ tags: ['Admin'], summary: 'Daftar armada dan status GPS (Admin Rental)' }),
+        responses: { 200: jsonResponse('Daftar armada'), 403: errorResponse('Hanya Admin Rental') }
       }
     },
     '/api/admin/gps/diagnostics': {
       get: {
-        ...authOperation({ tags: ['Admin'], summary: 'Diagnostik mapping GPS dan kendaraan' }),
-        responses: { 200: jsonResponse('Diagnostik GPS tersedia'), 403: errorResponse('Role tidak memiliki akses') }
+        ...authOperation({ tags: ['Admin'], summary: 'Diagnostik mapping GPS dan kendaraan (Admin Rental)' }),
+        responses: { 200: jsonResponse('Diagnostik GPS tersedia'), 403: errorResponse('Hanya Admin Rental') }
       }
     },
     '/api/admin/gps-agreements': {
@@ -439,8 +439,8 @@ export const createOpenapiSpec = (serverUrl = 'http://localhost:4100') => ({
     },
     '/api/maintenance': {
       get: {
-        ...authOperation({ tags: ['Maintenance'], summary: 'Daftar maintenance kendaraan' }),
-        responses: { 200: jsonResponse('Daftar maintenance') }
+        ...authOperation({ tags: ['Maintenance'], summary: 'Daftar maintenance kendaraan (Admin Rental)' }),
+        responses: { 200: jsonResponse('Daftar maintenance'), 403: errorResponse('Hanya Admin Rental') }
       },
       post: {
         ...authOperation({ tags: ['Maintenance'], summary: 'Membuat jadwal maintenance' }),

@@ -42,8 +42,8 @@ test('hak akses antar peran dan perusahaan dibatasi pada seluruh fitur utama',as
    ['POST','/rentals/missing/refund/confirm',['adminA']],['POST','/fines/missing/disputes',['customerA']],
    ['GET','/tracking/vehicles',['customerA','staffA','adminA']],['GET','/vehicles/missing/locations',['customerA','staffA','adminA']],
    ['GET','/admin/summary',['adminA']],['GET','/admin/customers',['central']],['PATCH','/admin/customers/missing/verification',['central']],
-   ['GET','/maintenance',['staffA','adminA']],['GET','/vehicle-obligations',['adminA']],['POST','/vehicle-obligations',['adminA']],
-   ['PATCH','/vehicle-obligations/missing',['adminA']],['GET','/admin/fleet',['staffA','adminA']],['GET','/admin/gps/diagnostics',['staffA','adminA']],
+   ['GET','/maintenance',['adminA']],['GET','/vehicle-obligations',['adminA']],['POST','/vehicle-obligations',['adminA']],
+   ['PATCH','/vehicle-obligations/missing',['adminA']],['GET','/admin/fleet',['adminA']],['GET','/admin/gps/diagnostics',['adminA']],
    ['GET','/admin/gps-agreements',['central']],['POST','/admin/companies/missing/agreements',['central']],['PATCH','/admin/gps-agreements/missing',['central']],
    ['POST','/maintenance',['adminA']],['POST','/maintenance/missing/start',['adminA']],['POST','/maintenance/missing/complete',['adminA']],['POST','/maintenance/missing/cancel',['adminA']]
   ];
@@ -65,13 +65,26 @@ test('hak akses antar peran dan perusahaan dibatasi pada seluruh fitur utama',as
     assert.ok(!r.body[key].some(x=>x.id.endsWith(suffix==='a'?'-b':'-a')),`${role} melihat data lain`);
    }
   }
+  for(const role of ['staffA','staffB']){
+   const reservations=(await request('/reservations',tokens[role])).body.reservations;
+   const rentals=(await request('/rentals',tokens[role])).body.rentals;
+   const tracking=(await request('/tracking/vehicles',tokens[role])).body.vehicles;
+   for(const row of [...reservations,...rentals,...tracking]){
+    assert.ok(row.vehicle?.plateNumber,`${role} perlu nomor polisi`);
+    for(const field of ['pricePerDay','deposit','depositAmount','gpsDeviceId'])assert.equal(field in row.vehicle,false,`${role} vehicle.${field}`);
+   }
+   for(const row of reservations)for(const field of ['rentalAmount','depositAmount','totalAmount','cancellation'])assert.equal(field in row,false,`${role} reservation.${field}`);
+   for(const row of rentals){assert.equal('settlement' in row,false);assert.equal('refund' in row,false);if(row.reservation)assert.equal('depositAmount' in row.reservation,false);}
+  }
   for(const [role,suffix] of [['customerA','a'],['customerB','b'],['adminA','a'],['adminB','b']]){
    const r=await request('/payment-orders',tokens[role]);assert.equal(r.status,200);assert.deepEqual(r.body.orders.map(o=>o.id),[`audit-order-${suffix}`]);
   }
-  for(const [role,company] of [['adminA','company-balimove'],['staffA','company-balimove'],['adminB','company-islandmotion'],['staffB','company-islandmotion']]){
+  for(const [role,company] of [['adminA','company-balimove'],['adminB','company-islandmotion']]){
    const fleet=await request('/admin/fleet',tokens[role]);assert.equal(fleet.status,200);assert.ok(fleet.body.fleet.length>0&&fleet.body.fleet.every(v=>v.companyId===company),role+' armada lintas perusahaan');
    const maintenance=await request('/maintenance',tokens[role]);assert.equal(maintenance.status,200);assert.ok(maintenance.body.maintenance.every(m=>m.vehicle?.companyId===company),role+' perawatan lintas perusahaan');
   }
+  for(const role of ['staffA','staffB'])for(const path of ['/admin/fleet','/admin/gps/diagnostics','/maintenance'])assert.equal((await request(path,tokens[role])).status,403,`${role} ${path}`);
+  assert.equal((await request('/admin/gps/diagnostics',tokens.adminA)).status,200);
   for(const [role,suffix,company] of [['adminA','a','company-balimove'],['adminB','b','company-islandmotion']]){
    const obligations=await request('/vehicle-obligations',tokens[role]);assert.equal(obligations.status,200);assert.deepEqual(obligations.body.obligations.map(o=>o.id),[`audit-obligation-${suffix}`]);
    const agreements=await request('/rental/gps-agreements',tokens[role]);assert.equal(agreements.status,200);assert.ok(agreements.body.agreements.length>0&&agreements.body.agreements.every(a=>a.companyId===company),role+' MoU lintas perusahaan');

@@ -1,7 +1,7 @@
 import '../testing-env.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { constants, haversineKm, rentalDays, searchVehicles } from './store.js';
+import { constants, haversineKm, rentalDays, searchVehicles, getCompanies } from './store.js';
 
 test('haversineKm menghitung jarak koordinat dengan satuan kilometer', () => {
   const distance = haversineKm(0, 0, 0, 1);
@@ -24,6 +24,17 @@ test('pencarian publik tetap dapat digunakan tanpa membuka nomor polisi dan ID G
     assert.ok(vehicle.id && vehicle.name && vehicle.company && vehicle.branch);
     assert.equal('plateNumber' in vehicle, false);
     assert.equal('gpsDeviceId' in vehicle, false);
+    assert.equal('gpsTrackingAllowed' in vehicle.company, false);
+    assert.equal('gpsAgreementStatus' in vehicle.company, false);
+  }
+});
+
+test('daftar perusahaan publik mencakup kontak dan cabang tanpa status MoU GPS', async () => {
+  const companies = await getCompanies();
+  assert.ok(companies.length > 0);
+  for (const company of companies) {
+    assert.ok(company.name && Array.isArray(company.branches));
+    for (const field of ['gpsTrackingAllowed','gpsAgreementStatus','gpsAgreementExpiresAt','gpsAgreementNumber']) assert.equal(field in company, false);
   }
 });
 

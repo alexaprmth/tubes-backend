@@ -255,10 +255,10 @@ function Workspace({ session, onLogout, onSessionUpdated }) {
   const loadData = useCallback(async () => {
     if (getSession()?.user?.id !== actor.id) return;
     setBusy(true);
-    const isCentral=actor.role==='CENTRAL_ADMIN',isRentalAdmin=actor.role==='RENTAL_ADMIN',isOperations=isRentalAdmin||actor.role==='STAFF';
+    const isCentral=actor.role==='CENTRAL_ADMIN',isRentalAdmin=actor.role==='RENTAL_ADMIN';
     const requests=[['me','/auth/me','user'],...(!isCentral?[['reservations','/reservations','reservations'],['rentals','/rentals','rentals']]:[]),...(trackingVisible?[['tracking','/tracking/vehicles','vehicles']]:[]),['companies',isCentral?'/admin/companies':'/companies','companies'],
       ...(isRentalAdmin?[['summary','/admin/summary','summary'],['orders','/payment-orders','orders']]:actor.role==='CUSTOMER'?[['orders','/payment-orders','orders']]:[]),
-      ...(isCentral?[['customers','/admin/customers','customers']]:[]),...(isOperations?[['fleet','/admin/fleet','fleet'],['maintenance','/maintenance','maintenance']]:[]),
+      ...(isCentral?[['customers','/admin/customers','customers']]:[]),...(isRentalAdmin?[['fleet','/admin/fleet','fleet'],['maintenance','/maintenance','maintenance']]:[]),
       ...(isCentral||isRentalAdmin?[['agreements',isCentral?'/admin/gps-agreements':'/rental/gps-agreements','agreements']]:[])];
     const results=await Promise.allSettled(requests.map(([,url])=>api(url)));
     if (getSession()?.user?.id !== actor.id) return;
