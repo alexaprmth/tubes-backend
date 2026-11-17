@@ -10,11 +10,11 @@ export const onlineTerms = Object.freeze({
   version: 'ACADEMIC-MOU-2026-10-14-v2',
   title: 'Ketentuan Draf MoU Online',
   clauses: [
-    { title: 'Tujuan kerja sama', text: 'TransRent membantu pengelolaan armada, reservasi, serah terima, inspeksi, pengembalian, denda/refund, dan GPS untuk kebutuhan demonstrasi akademik.' },
+    { title: 'Tujuan kerja sama', text: 'TransRent membantu pengelolaan armada, reservasi, serah terima, pemeriksaan, pengembalian, denda/pengembalian dana, dan GPS untuk kebutuhan demonstrasi akademik.' },
     { title: 'Kewenangan dan data perusahaan', text: 'Pemilik rental memastikan kewenangan mewakili perusahaan dan kebenaran informasi armada, petugas, harga, serta data yang dimasukkan. Akses akun dibatasi sesuai tugas.' },
-    { title: 'GPS dan privasi', text: 'Lokasi dipakai untuk operasional dan pengamanan kendaraan dalam rental yang sah. Customer hanya melihat GPS rental aktif miliknya. Pemilik menjelaskan penggunaan GPS kepada pelanggan/pengemudi dan memastikan dasar pemrosesan data yang sah.' },
+    { title: 'GPS dan privasi', text: 'Lokasi dipakai untuk operasional dan pengamanan kendaraan dalam rental yang sah. Pelanggan hanya dapat melihat GPS rental aktif miliknya. Pemilik menjelaskan penggunaan GPS kepada pelanggan/pengemudi dan memastikan dasar pemrosesan data yang sah.' },
     { title: 'Pelindungan data', text: 'Identitas, kontak, dokumen, dan lokasi dibatasi untuk pihak yang memerlukan. Dasar pemrosesan, masa simpan, penghapusan, penanganan hak subjek data, dan insiden harus disepakati sebelum penggunaan produksi. Persetujuan pemilik bukan persetujuan seluruh pelanggan.' },
-    { title: 'Pembayaran dan biaya', text: 'Mode akademik tidak memproses pembayaran, refund atau pembelian meterai nyata. Tidak ada pembelian meterai atau penarikan biaya nyata dalam alur ini. Hubungan sewa dan penyelesaian denda dengan pelanggan memerlukan perjanjian sewa tersendiri.' },
+    { title: 'Pembayaran dan biaya', text: 'Mode akademik tidak memproses pembayaran, pengembalian dana, atau pembelian meterai nyata. Tidak ada pembelian meterai atau penarikan biaya nyata dalam alur ini. Hubungan sewa dan penyelesaian denda dengan pelanggan memerlukan perjanjian sewa tersendiri.' },
     { title: 'Masa berlaku dan perubahan', text: 'Periode draf mengikuti tanggal yang dipilih. Perubahan perjanjian harus disepakati kedua pihak; draf ini menunggu MoU final yang telah ditandatangani dan diunggah.' },
     { title: 'Persetujuan akun', text: 'Checkbox mencatat tindakan persetujuan akun pada versi ketentuan ini. Nama akun dan ruang meterai Rp10.000 bukan tanda tangan elektronik tersertifikasi atau e-Meterai asli. Dokumen ini tidak mengaktifkan MoU resmi atau izin GPS.' }
   ],
@@ -71,8 +71,8 @@ export const submitOnlineSimulation = async (actor, id, payload) => {
   validateOnlineConsent(payload);
   const agreement = await readMou(actor, id);
   if (actor.role !== 'RENTAL_ADMIN' || actor.companyId !== (agreement.company_id || agreement.companyId)) fail(403, 'Hanya pemilik perusahaan ini yang dapat menyetujui.');
-  if (!['DRAFT', 'PENDING'].includes(agreement.status)) fail(409, 'Gunakan MoU draft/pending untuk draf online baru.');
-  if (agreement.online_simulation || agreement.onlineSimulation) fail(409, 'Draf telah dibuat. Download bukti yang sudah tersimpan.');
+  if (!['DRAFT', 'PENDING'].includes(agreement.status)) fail(409, 'Gunakan MoU berstatus konsep atau menunggu pemeriksaan untuk membuat draf online baru.');
+  if (agreement.online_simulation || agreement.onlineSimulation) fail(409, 'Draf telah dibuat. Unduh bukti yang sudah tersimpan.');
   if (supabase) {
     const ready = await supabase.from('transrent_schema_versions').select('version').eq('version', '013').limit(1);
     if (ready.error || !ready.data?.length) fail(503, 'Migration 013 belum tersedia. Jalankan melalui SQL Editor sebelum membuat surat.');

@@ -61,6 +61,19 @@ test('operational customer omits identity and GPS history excludes previous rent
   assert.equal(listed.latestLocation.id, 'current');
   assert.deepEqual((await listLocations(customer, vehicle.id)).map((p) => p.id), ['current']);
 });
+test('pelanggan hanya melihat lokasi selama rental aktif dan izin GPS berlaku', async () => {
+  reset(); const rental = active();
+  demoState.locations.push({id:'gps-aktif',vehicleId:vehicle.id,rentalId:rental.id,recordedAt:'2027-01-01'});
+  assert.equal(listRentals(customer).find(r=>r.id===rental.id).latestLocation?.id,'gps-aktif');
+  rental.status='RETURN_PENDING_REVIEW';
+  assert.equal(listRentals(customer).find(r=>r.id===rental.id).latestLocation,null);
+  assert.equal(listRentals(admin).find(r=>r.id===rental.id).latestLocation?.id,'gps-aktif');
+  rental.status='COMPLETED';
+  assert.equal(listRentals(customer).find(r=>r.id===rental.id).latestLocation,null);
+  rental.status='ACTIVE';
+  demoState.companies.find(c=>c.id===rental.companyId).status='SUSPENDED';
+  assert.equal(listRentals(customer).find(r=>r.id===rental.id).latestLocation,null);
+});
 test('second handover on same vehicle is rejected even for nonoverlapping bookings', () => {
   reset(); const first = reserve();
   const second = createReservation(customer, { vehicleId: vehicle.id, startDate: '2027-02-01', endDate: '2027-02-04' });

@@ -96,7 +96,7 @@ export const resolveActor = async (request) => {
 export const requireAuth = async (request, response, next) => {
   try {
     const actor = await resolveActor(request);
-    if(!actor) return response.status(401).json({message:'Unauthorized. Silakan login.'});
+    if(!actor) return response.status(401).json({message:'Akses tidak diizinkan. Silakan masuk.'});
     request.actor=actor;return next();
   }catch(error){return next(error);}
 };
@@ -105,7 +105,7 @@ export const requireRoles = (...roles) => (
   (request, response, next) => {
     if (!roles.includes(request.actor?.role)) {
       return response.status(403).json({
-        message: 'Role tidak memiliki akses ke resource ini.'
+        message: 'Peran akun ini tidak memiliki akses ke bagian tersebut.'
       });
     }
 
@@ -117,7 +117,7 @@ export const loginDemo = (email, password) => {
   const user = findUserByEmail(email || '');
 
   if (!user || user.password !== password) {
-    const error = new Error('Email atau password demo salah.');
+    const error = new Error('Email atau kata sandi demo salah.');
     error.status = 401;
     throw error;
   }
@@ -136,7 +136,7 @@ const makeAuthError = (message, status = 401) => {
 
 const loginSupabase = async (email, password) => {
   if (!supabaseAuth) {
-    throw makeAuthError('Supabase Auth belum dikonfigurasi.');
+    throw makeAuthError('Layanan masuk belum siap digunakan.');
   }
 
   const { data, error } = await supabaseAuth.auth.signInWithPassword({
@@ -145,9 +145,7 @@ const loginSupabase = async (email, password) => {
   });
 
   if (error || !data.user || !data.session) {
-    throw makeAuthError(
-      error?.message || 'Login Supabase gagal.'
-    );
+    throw makeAuthError('Email atau kata sandi salah.');
   }
 
   const profile = await getSupabaseProfile(data.user.id);
@@ -174,6 +172,24 @@ export const login = async (email, password) => {
       throw supabaseError;
     }
   }
+};
+
+export const requestPasswordReset = async (email) => {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
+    throw makeAuthError('Masukkan email yang valid.', 400);
+  }
+
+  const genericMessage = 'Jika email terdaftar, tautan pemulihan kata sandi akan dikirim.';
+  if (!supabaseAuth) {
+    return { message: `${genericMessage} Pada penggunaan contoh, email tidak benar-benar dikirim.` };
+  }
+
+  const { error } = await newAuthClient().auth.resetPasswordForEmail(normalizedEmail, {
+    redirectTo: process.env.FRONTEND_ORIGIN || 'http://localhost:5174'
+  });
+  if (error) throw makeAuthError(error.message, 400);
+  return { message: genericMessage };
 };
 
 export const registerAccount = async (payload) => {
@@ -255,7 +271,7 @@ export const registerAccount = async (payload) => {
 
     if (profileError) {
       const wrapped = new Error(
-        `Akun dibuat, tetapi profile gagal disiapkan: ${profileError.message}`
+      `Akun dibuat, tetapi profil gagal disiapkan: ${profileError.message}`
       );
       wrapped.status = 502;
       throw wrapped;
@@ -274,6 +290,6 @@ export const registerAccount = async (payload) => {
 export const refreshAccount = async (refreshToken) => {
   if (!supabaseAuth || typeof refreshToken !== 'string' || !refreshToken) throw makeAuthError('Sesi tidak dapat diperbarui.');
   const { data, error } = await newAuthClient().auth.refreshSession({refresh_token:refreshToken});
-  if(error || !data.session || !data.user) throw makeAuthError('Sesi kedaluwarsa. Silakan login ulang.');
+  if(error || !data.session || !data.user) throw makeAuthError('Sesi kedaluwarsa. Silakan masuk kembali.');
   return {user:mapProfileToActor(data.user,await getSupabaseProfile(data.user.id)),accessToken:data.session.access_token,refreshToken:data.session.refresh_token,expiresAt:data.session.expires_at};
 };

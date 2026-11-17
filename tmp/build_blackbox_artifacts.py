@@ -66,7 +66,7 @@ add_case(cases, "Manajemen Reservasi", "TC-RES-06", "Menampilkan reservasi milik
 add_case(cases, "Manajemen Reservasi", "TC-RES-07", "Membatalkan reservasi tanpa alasan", "POST /api/reservations/:id/cancel; reason kosong", "Sistem menolak pembatalan dengan HTTP 400.")
 add_case(cases, "Manajemen Reservasi", "TC-RES-08", "Membatalkan reservasi sebelum handover", "POST /api/reservations/:id/cancel; alasan pembatalan valid", "Sistem mengembalikan HTTP 200, status reservasi CANCELLED, dan informasi refund sesuai provider pembayaran.")
 
-add_case(cases, "Handover dan Rental Aktif", "TC-HAND-01", "Membuat reservasi untuk alur rental aktif", "POST /api/reservations dengan kendaraan kedua hasil pencarian dan periode hari ini sampai tiga hari berikutnya", "Sistem mengembalikan HTTP 201 dan reservationId tersimpan untuk pengujian handover.", "Persiapan")
+add_case(cases, "Handover dan Rental Aktif", "TC-HAND-01", "Membuat reservasi untuk alur rental aktif", "POST /api/reservations dengan kendaraan kedua dari perusahaan Admin Rental hasil pencarian dan periode hari ini sampai tiga hari berikutnya", "Sistem mengembalikan HTTP 201 dan reservationId tersimpan untuk pengujian handover.", "Persiapan")
 add_case(cases, "Handover dan Rental Aktif", "TC-HAND-01A", "Membuat checkout Midtrans sebelum handover", "POST /api/reservations/:id/checkout dengan customerToken; paymentProvider MIDTRANS_SANDBOX", "Sistem mengembalikan HTTP 200, order tersimpan, dan checkout memuat token atau redirectUrl untuk dibuka pada halaman Sandbox Midtrans.", "Persiapan")
 add_case(cases, "Handover dan Rental Aktif", "TC-HAND-01B", "Menyinkronkan pembayaran Midtrans sebelum handover", "POST /api/payment-orders/:id/sync setelah pembayaran Sandbox diselesaikan melalui web", "Sistem membaca status dari Midtrans. Jika transaksi telah dibayar, order berstatus PAID dan reservasi berubah menjadi CONFIRMED; jika belum, sistem mengembalikan status waiting tanpa mengubah reservasi.", "Persiapan")
 add_case(cases, "Handover dan Rental Aktif", "TC-HAND-02", "Handover menggunakan role customer", "POST /api/reservations/:id/handover dengan customerToken", "Sistem menolak handover dengan HTTP 403.", "Handover")
@@ -307,12 +307,14 @@ for case_id, label, email_var, token_var, role in [
     add_req(f, case_id, label, "POST", "{{authPath}}", body=f'{{\n  "email": "{{{{{email_var}}}}}",\n  "password": "{{{{{password_var}}}}}"\n}}', tests=tests)
 add_req(f, "TC-AUTH-05", "Login invalid credential", "POST", "{{authPath}}", body='{"email":"customer@transrent.demo","password":"wrong-password"}', tests=status_lines(401) + json_lines())
 add_req(f, "TC-AUTH-06", "Register unique customer", "POST", "/auth/register", body='{"name":"Postman QA Customer","email":"{{registeredEmail}}","password":"demo123","phone":"081299999999","address":"Denpasar, Bali","ktpNumber":"5171010101019999","simNumber":"SIM-QA-9999"}', prereq=[
-    'if (!pm.environment.get("registeredEmail")) pm.environment.set("registeredEmail", pm.variables.replaceIn("postman.qa.{{$timestamp}}@example.test"));',
+    'pm.environment.set("registeredEmail", pm.variables.replaceIn("postman.qa.{{$timestamp}}@example.test"));',
 ], tests=status_lines(201) + custom_json_assertions([
-    'const j = pm.response.json();',
-    'pm.expect(j.user.role).to.eql("CUSTOMER");',
-    'pm.expect(j.user.verificationStatus).to.eql("PENDING");',
-    'pm.environment.set("registeredCustomerId", j.user.id);',
+    'if (pm.response.code === 201) {',
+    '    const j = pm.response.json();',
+    '    pm.expect(j.user.role).to.eql("CUSTOMER");',
+    '    pm.expect(j.user.verificationStatus).to.eql("PENDING");',
+    '    pm.environment.set("registeredCustomerId", j.user.id);',
+    '}',
 ]))
 add_req(f, "TC-AUTH-07", "Register duplicate email", "POST", "/auth/register", body='{"name":"Duplicate QA","email":"{{registeredEmail}}","password":"demo123","ktpNumber":"5171010101019998","simNumber":"SIM-QA-9998"}', tests=status_lines([400, 409], "duplikasi email ditolak") + json_lines())
 add_req(f, "TC-AUTH-08", "Get current user", "GET", "/auth/me", token="customer", tests=status_lines(200) + custom_json_assertions([
@@ -338,7 +340,8 @@ add_req(f, "TC-PUB-02", "Search available vehicles", "GET", "/branches/search?la
     'pm.expect(j.results).to.be.an("array");',
     'pm.expect(j.results.length).to.be.at.least(1);',
     'const primary = j.results[0];',
-    'const second = j.results[1] || primary;',
+    'const sameCompany = j.results.find(function (v) { return v.companyId === primary.companyId && v.id !== primary.id; });',
+    'const second = sameCompany || primary;',
     'pm.environment.set("vehicleId", primary.id);',
     'pm.environment.set("vehicle2Id", second.id);',
     'pm.environment.set("rentalVehicleId", second.id);',
@@ -418,11 +421,13 @@ add_req(f, "TC-HAND-01B", "Sync Midtrans rental payment", "POST", "/payment-orde
 add_req(f, "TC-HAND-02", "Handover as customer", "POST", "/reservations/{{rentalReservationId}}/handover", token="customer", body="{}", skip_expr=rental_payment_skip, tests=status_lines(403) + json_lines())
 add_req(f, "TC-HAND-03", "Invalid inspection payload", "POST", "/reservations/{{rentalReservationId}}/handover", token="admin", body='{"staffPhotos":["/tmp/photo.jpg"],"staffChecklist":["Body checked"]}', skip_expr=rental_payment_skip, tests=status_lines(400) + json_lines())
 add_req(f, "TC-HAND-04", "Valid handover and BEFORE inspection", "POST", "/reservations/{{rentalReservationId}}/handover", token="admin", body='{"staffChecklist":["Body checked","Fuel noted"],"notes":"Postman BEFORE inspection"}', skip_expr=rental_payment_skip, tests=status_lines(200) + custom_json_assertions([
-    'const j = pm.response.json();',
-    'pm.expect(j.rental.status).to.eql("ACTIVE");',
-    'pm.expect(j.inspection.type).to.eql("BEFORE");',
-    'pm.environment.set("rentalId", j.rental.id);',
-    'pm.environment.set("rentalVehicleId", j.rental.vehicleId);',
+    'if (pm.response.code === 200) {',
+    '    const j = pm.response.json();',
+    '    pm.expect(j.rental.status).to.eql("ACTIVE");',
+    '    pm.expect(j.inspection.type).to.eql("BEFORE");',
+    '    pm.environment.set("rentalId", j.rental.id);',
+    '    pm.environment.set("rentalVehicleId", j.rental.vehicleId);',
+    '}',
 ]))
 add_req(f, "TC-HAND-05", "Repeat handover", "POST", "/reservations/{{rentalReservationId}}/handover", token="admin", body="{}", skip_expr=rental_payment_skip, tests=status_lines(409) + json_lines())
 add_req(f, "TC-RENT-01", "List active rentals", "GET", "/rentals", token="customer", skip_expr=rental_payment_skip, tests=status_lines(200) + custom_json_assertions([

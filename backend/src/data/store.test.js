@@ -1,7 +1,7 @@
 import '../testing-env.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { constants, haversineKm, rentalDays } from './store.js';
+import { constants, haversineKm, rentalDays, searchVehicles } from './store.js';
 
 test('haversineKm menghitung jarak koordinat dengan satuan kilometer', () => {
   const distance = haversineKm(0, 0, 0, 1);
@@ -15,5 +15,15 @@ test('rentalDays menghitung durasi minimum satu hari', () => {
 
 test('radius delivery TransRent maksimal 15 km', () => {
   assert.equal(constants.DELIVERY_RADIUS_KM, 15);
+});
+
+test('pencarian publik tetap dapat digunakan tanpa membuka nomor polisi dan ID GPS', async () => {
+  const results = await searchVehicles({latitude:-8.68,longitude:115.21,startDate:'2098-01-01',endDate:'2098-01-03',type:'ALL'});
+  assert.ok(results.length > 0);
+  for (const vehicle of results) {
+    assert.ok(vehicle.id && vehicle.name && vehicle.company && vehicle.branch);
+    assert.equal('plateNumber' in vehicle, false);
+    assert.equal('gpsDeviceId' in vehicle, false);
+  }
 });
 

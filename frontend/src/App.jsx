@@ -1,5 +1,13 @@
 import { PaymentsPage,PaymentDialog,FineCheckout,MasterPage,InvitationsPage,InviteAcceptance } from './BusinessPages.jsx';
 import OnlineMouModal from './OnlineMouModal.jsx';
+import FleetForm from './FleetForm.jsx';
+import VehicleObligations from './VehicleObligations.jsx';
+import OperationsSchedule, { readableDay, ScheduleCalendar } from './OperationsSchedule.jsx';
+import { scheduleDay } from './scheduleDates.js';
+import { buildCalendarEntries, calendarActualSummary, calendarDayLabels, calendarReservationStatus, matchesCalendarActivity, prepareCalendarRecords } from './reservationCalendar.js';
+import { humanStatus } from './statusLabels.js';
+import { AdminCategories, AdminSearch } from './AdminFilters.jsx';
+import { InitialInspectionReference, InspectionComparisonButton, InspectionComparisonDialog } from './InspectionRecords.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CircleMarker, MapContainer, Popup, TileLayer, useMap } from 'react-leaflet';
 import {
@@ -11,53 +19,24 @@ import {
   formatDate,
   formatDateTime,
   getSession,
+  onVehicleImageError,
   setSession,
-  todayString
+  todayString,
+  vehicleImageSrc
 } from './api.js';
 
 const DEFAULT_LOCATION = { latitude: -8.68, longitude: 115.21 };
 
 const roleLabels = {
-  CUSTOMER: 'Customer',
-  STAFF: 'Staff Rental',
-  RENTAL_ADMIN: 'Admin Rental',
+  CUSTOMER: 'Pelanggan',
+  STAFF: 'Petugas Rental',
+  RENTAL_ADMIN: 'Pengelola Rental',
   CENTRAL_ADMIN: 'Admin Pusat'
 };
 
-const statusLabels = {
-  PENDING_PAYMENT: 'Menunggu pembayaran',
-  CONFIRMED: 'Dikonfirmasi',
-  RENTED: 'Sedang disewa',
-  EXPIRED: 'Kadaluarsa',
-  CANCELLED: 'Dibatalkan',
-  ACTIVE: 'Rental aktif',
-  RETURN_PENDING_REVIEW: 'Menunggu review return',
-  COMPLETED: 'Selesai',
-  AVAILABLE: 'Tersedia',
-  MAINTENANCE: 'Maintenance',
-  RETURN_INSPECTION: 'Inspeksi return',
-  READY: 'GPS siap',
-  FAULTY: 'GPS bermasalah',
-  VERIFIED: 'Terverifikasi',
-  PENDING: 'Menunggu verifikasi',
-  REJECTED: 'Ditolak',
-  ISSUED: 'Diterbitkan',
-  DISPUTED: 'Disengketakan',
-  OPEN: 'Menunggu keputusan',
-  ACCEPTED: 'Sengketa diterima',
-  ADJUSTED: 'Disesuaikan',
-  APPROVED: 'Disetujui',
-  APPROVED_SIMULATED: 'Refund disetujui (simulasi)',
-  REFUNDED_SIMULATED: 'Dikembalikan (transaksi demo lama)',
-  REFUND_PENDING:'Menunggu pencatatan refund',
-  REFUNDED_INTERNAL:'Refund internal tercatat',
-  PAID:'Dibayar',
-  NOT_REQUIRED: 'Tidak diperlukan'
-};
-
 const agreementStatusLabels = {
-  DRAFT: 'Draft',
-  PENDING: 'Menunggu review',
+  DRAFT: 'Konsep',
+  PENDING: 'Menunggu pemeriksaan',
   ACTIVE: 'Aktif',
   EXPIRED: 'Kadaluarsa',
   REVOKED: 'Dicabut'
@@ -68,58 +47,54 @@ const navByRole = {
     ['SEARCH', 'Cari kendaraan', '⌕'],
     ['RESERVATIONS', 'Reservasi saya', '▤'],
     ['RENTALS', 'Rental & denda', '◉'],
-    ['PAYMENTS', 'Transaksi', '▤'],
-    ['PROFILE', 'Profil', '◎']
+    ['PAYMENTS', 'Transaksi', '▤']
   ],
   STAFF: [
-    ['HANDOVER', 'Handover hari ini', '↗'],
-    ['RETURNS', 'Return hari ini', '↙'],
-    ['TRACKING', 'Tracking kendaraan', '⌁']
+    ['HANDOVER', 'Jadwal serah terima', '↗'],
+    ['RETURNS', 'Jadwal pengembalian', '↙'],
+    ['TRACKING', 'Pelacakan kendaraan', '⌁']
   ],
   RENTAL_ADMIN: [
-    ['OVERVIEW', 'Overview', '◈'],
+    ['OVERVIEW', 'Ringkasan', '◈'],
     ['PAYMENTS', 'Transaksi', '▤'],
-    ['MASTER', 'Cabang, GPS & kendaraan', '▣'],
+    ['MASTER', 'Cabang & GPS', '▣'],
     ['RESERVATIONS', 'Reservasi masuk', '▤'],
     ['RENTALS', 'Rental berjalan', '◉'],
     ['FLEET', 'Armada & GPS', '▣'],
-    ['MAINTENANCE', 'Maintenance', '✦'],
+    ['MAINTENANCE', 'Perawatan', '✦'],
+    ['OBLIGATIONS', 'Pajak & dokumen', '▤'],
     ['AGREEMENTS', 'MoU layanan', '⌁']
   ],
   CENTRAL_ADMIN: [
-    ['OVERVIEW', 'Overview global', '◈'],
-    ['PAYMENTS', 'Transaksi global', '▤'],
-    ['MASTER', 'Data master', '▣'],
-    ['INVITATIONS', 'Undangan admin', '◎'],
-    ['RESERVATIONS', 'Reservasi', '▤'],
-    ['RENTALS', 'Rental & sengketa', '◉'],
-    ['MAINTENANCE', 'Maintenance', '✦'],
-    ['CUSTOMERS', 'Verifikasi customer', '◎'],
+    ['OVERVIEW', 'Ringkasan', '◈'],
+    ['INVITATIONS', 'Undangan pengelola rental', '◎'],
+    ['CUSTOMERS', 'Verifikasi pelanggan', '◎'],
     ['COMPANIES', 'Perusahaan rental', '▦'],
     ['AGREEMENTS', 'Manajemen MoU GPS', '⌁']
   ]
 };
 
 const pageMeta = {
-  PAYMENTS:['Transaksi','Checkout provider aktif, status pembayaran dan pencatatan refund.'],
-  MASTER:['Data master','Kelola cabang, perangkat GPS, kendaraan dan tarif.'],
-  INVITATIONS:['Undangan admin','Lanjutkan setup dan undang ulang Admin Rental.'],
+  PAYMENTS:['Transaksi','Layanan pembayaran, status transaksi, dan pencatatan pengembalian dana.'],
+  MASTER:['Cabang & GPS','Kelola lokasi cabang dan kesiapan perangkat GPS.'],
+  INVITATIONS:['Undangan pengelola rental','Lanjutkan pengaturan akun dan kirim ulang undangan.'],
   SEARCH: ['Cari kendaraan', 'Temukan kendaraan yang tersedia dari perusahaan rental terdekat.'],
   RESERVATIONS: ['Reservasi', 'Pantau pembayaran dan status reservasi TransRent.'],
-  RENTALS: ['Rental & penyelesaian', 'Pantau rental, sengketa, pelunasan denda dan refund deposit.'],
-  PROFILE: ['Profil akun', 'Kelola informasi customer dan status verifikasi.'],
-  HANDOVER: ['Handover hari ini', 'Catat kondisi kendaraan sebelum diserahkan; foto sementara placeholder opsional.'],
-  RETURNS: ['Return hari ini', 'Dokumentasikan kondisi kendaraan setelah dikembalikan.'],
-  TRACKING: ['Tracking kendaraan', 'Pantau posisi kendaraan dari GPS simulator.'],
-  OVERVIEW: ['Overview', 'Ringkasan operasional TransRent.'],
+  RENTALS: ['Rental & penyelesaian', 'Pantau rental, sengketa, pelunasan denda, dan pengembalian deposit.'],
+  PROFILE: ['Profil akun', 'Kelola informasi pelanggan dan status verifikasi.'],
+  HANDOVER: ['Jadwal serah terima', 'Lihat jadwal dan hasil pemeriksaan sebelum kendaraan diserahkan.'],
+  RETURNS: ['Jadwal pengembalian', 'Lihat jadwal dan bandingkan kondisi kendaraan saat dikembalikan.'],
+  TRACKING: ['Pelacakan kendaraan', 'Pantau posisi kendaraan dari GPS simulasi.'],
+  OVERVIEW: ['Ringkasan', 'Ringkasan kegiatan TransRent.'],
   FLEET: ['Armada & GPS', 'Kelola status kendaraan dan kesiapan perangkat GPS.'],
-  MAINTENANCE: ['Maintenance', 'Pantau kendaraan yang perlu perawatan.'],
-  CUSTOMERS: ['Verifikasi customer', 'Review dokumen KTP dan SIM customer.'],
+  MAINTENANCE: ['Perawatan', 'Pantau kendaraan yang perlu dirawat.'],
+  OBLIGATIONS: ['Pajak & dokumen', 'Pantau jatuh tempo dan catatan pembayaran kendaraan.'],
+  CUSTOMERS: ['Verifikasi pelanggan', 'Periksa dokumen KTP dan SIM pelanggan.'],
   COMPANIES: ['Perusahaan rental', 'Daftar perusahaan dan cabang yang terdaftar.'],
-  AGREEMENTS: ['Manajemen MoU GPS', 'Kelola agreement GPS perusahaan rental dan izin tracking.']
+  AGREEMENTS: ['Manajemen MoU GPS', 'Kelola MoU GPS perusahaan rental dan izin pelacakan.']
 };
 
-const humanStatus = (value) => statusLabels[value] || String(value || '').replaceAll('_', ' ');
+const humanTransmission = (value) => ({ Automatic: 'Otomatis', Manual: 'Manual' }[value] || value || '-');
 const humanAgreementStatus = (value) => agreementStatusLabels[value] || humanStatus(value);
 const hasInteractiveTarget = (event) => Boolean(event.target.closest('button, a, input, select, textarea'));
 const openDetailWithKeyboard = (event, callback) => {
@@ -179,6 +154,10 @@ function AuthPage({ onLoggedIn }) {
         const registration = await api('/auth/register', { method: 'POST', body: JSON.stringify(payload) });
         setMode('login');
         setMessage(registration.message || 'Akun berhasil dibuat. Tunggu verifikasi Admin Pusat sebelum membayar reservasi.');
+      } else if (mode === 'forgot') {
+        const result = await api('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email: form.email }) });
+        setMode('login');
+         setMessage(result.message || 'Jika email terdaftar, tautan pemulihan kata sandi akan dikirim.');
       } else {
         const result = await api('/auth/login', { method: 'POST', body: JSON.stringify({ email: form.email, password: form.password }) });
         setSession(result);
@@ -195,25 +174,25 @@ function AuthPage({ onLoggedIn }) {
     <main className="auth-page">
       <section className="auth-hero">
         <div className="brand-mark large"><span>TR</span></div>
-        <p className="eyebrow light">TRANSPORTATION RENTAL</p>
+         <p className="eyebrow light">RENTAL KENDARAAN</p>
         <h1>Satu ruang kerja untuk rental yang lebih teratur.</h1>
-        <p className="hero-copy">TransRent menghubungkan customer, staff, dan perusahaan rental dari pencarian kendaraan sampai tracking kendaraan aktif.</p>
+        <p className="hero-copy">TransRent menghubungkan pelanggan, petugas rental, dan perusahaan rental dari pencarian kendaraan sampai pelacakan kendaraan aktif.</p>
         <div className="hero-points">
-          <span><b>01</b> LBS perusahaan rental terdekat</span>
-          <span><b>02</b> Inspeksi foto dua sisi</span>
-          <span><b>03</b> Tracking kendaraan real-time</span>
+          <span><b>01</b> Pencarian perusahaan rental terdekat</span>
+          <span><b>02</b> Pemeriksaan kondisi kendaraan</span>
+          <span><b>03</b> Pelacakan kendaraan langsung</span>
         </div>
       </section>
       <section className="auth-panel">
         <div className="auth-card">
           <div className="auth-card-heading">
             <p className="eyebrow">TRANSRENT</p>
-            <h2>{mode === 'login' ? 'Selamat datang kembali' : 'Buat akun customer'}</h2>
-            <p>{mode === 'login' ? 'Masuk ke workspace sesuai peranmu.' : 'Dokumen akan direview oleh Admin Pusat.'}</p>
+            <h2>{mode === 'login' ? 'Selamat datang kembali' : mode === 'register' ? 'Buat akun pelanggan' : 'Lupa kata sandi'}</h2>
+            <p>{mode === 'login' ? 'Masuk ke ruang kerja sesuai peranmu.' : mode === 'register' ? 'Dokumen akan diperiksa oleh Admin Pusat.' : 'Masukkan email akun untuk menerima tautan pemulihan.'}</p>
           </div>
           <div className="auth-tabs">
             <button className={mode === 'login' ? 'active' : ''} onClick={() => setMode('login')} type="button">Masuk</button>
-            <button className={mode === 'register' ? 'active' : ''} onClick={() => setMode('register')} type="button">Register</button>
+            <button className={mode === 'register' ? 'active' : ''} onClick={() => setMode('register')} type="button">Daftar</button>
           </div>
           {message && <div className="notice success">{message}</div>}
           {error && <div className="notice danger">{error}</div>}
@@ -223,23 +202,25 @@ function AuthPage({ onLoggedIn }) {
                 <Field label="Nama lengkap" value={form.name} onChange={(value) => setField('name', value)} required />
                 <div className="form-grid two"><Field label="Nomor telepon" value={form.phone} onChange={(value) => setField('phone', value)} required /><Field label="Alamat" value={form.address} onChange={(value) => setField('address', value)} required /></div>
                 <div className="form-grid two"><Field label="Nomor KTP" value={form.ktpNumber} onChange={(value) => setField('ktpNumber', value)} required /><Field label="Nomor SIM" value={form.simNumber} onChange={(value) => setField('simNumber', value)} required /></div>
-                <div className="form-grid two"><FileField label="Upload KTP" onChange={setKtpFile} /><FileField label="Upload SIM" onChange={setSimFile} /></div>
+                <div className="form-grid two"><FileField label="Unggah KTP" onChange={setKtpFile} /><FileField label="Unggah SIM" onChange={setSimFile} /></div>
               </>
             )}
             <Field label="Email" type="email" value={form.email} onChange={(value) => setField('email', value)} required />
-            <Field label="Password" type="password" value={form.password} onChange={(value) => setField('password', value)} required />
-            <button className="primary-button wide" disabled={busy}>{busy ? 'Memproses...' : mode === 'login' ? 'Masuk ke TransRent' : 'Buat akun'}</button>
+            {mode !== 'forgot' && <Field label="Kata sandi" type="password" value={form.password} onChange={(value) => setField('password', value)} required />}
+            <button className="primary-button wide" disabled={busy}>{busy ? 'Memproses...' : mode === 'login' ? 'Masuk ke TransRent' : mode === 'register' ? 'Buat akun' : 'Kirim tautan pemulihan'}</button>
           </form>
+          {mode === 'login' && <button type="button" className="text-button auth-recovery-link" onClick={() => { setMode('forgot'); setError(''); setMessage(''); }}>Lupa kata sandi?</button>}
+          {mode === 'forgot' && <button type="button" className="text-button auth-recovery-link" onClick={() => { setMode('login'); setError(''); setMessage(''); }}>Kembali ke halaman masuk</button>}
           {mode === 'login' && localDemo && (
             <div className="demo-access">
               <div className="section-label">AKUN DEMO LOKAL</div>
               <div className="demo-buttons">
-                <button type="button" onClick={() => fillDemo('customer@transrent.demo')}>Customer</button>
-                <button type="button" onClick={() => fillDemo('staff@balimove.demo')}>Staff</button>
-                <button type="button" onClick={() => fillDemo('admin@balimove.demo')}>Admin Rental</button>
+                <button type="button" onClick={() => fillDemo('customer@transrent.demo')}>Pelanggan</button>
+                <button type="button" onClick={() => fillDemo('staff@balimove.demo')}>Petugas Rental</button>
+                <button type="button" onClick={() => fillDemo('admin@balimove.demo')}>Pengelola Rental</button>
                 <button type="button" onClick={() => fillDemo('central@transrent.demo')}>Admin Pusat</button>
               </div>
-              <p>Semua password demo: <code>demo123</code></p>
+               <p>Semua kata sandi demo: <code>demo123</code></p>
             </div>
           )}
         </div>
@@ -252,10 +233,10 @@ function Workspace({ session, onLogout, onSessionUpdated }) {
   const actor = session.user;
   const initialPage = navByRole[actor.role]?.[0]?.[0] || 'SEARCH';
   const [page, setPage] = useState(initialPage);
-  const [data, setData] = useState({ reservations: [], rentals: [], tracking: [], summary: null, customers: [], companies: [], fleet: [], maintenance: [], agreements: [], orders: [], loadErrors: [] });
+  const [data, setData] = useState({ reservations: [], rentals: [], rentalsReady: false, tracking: [], summary: null, customers: [], companies: [], fleet: [], maintenance: [], agreements: [], orders: [], loadErrors: [] });
   const [busy, setBusy] = useState(false);
+  const [lastRefresh, setLastRefresh] = useState(() => new Date());
   const [toast, setToast] = useState(null);
-  const [lastRefresh, setLastRefresh] = useState(new Date());
   const trackingVisible = actor.role === 'CUSTOMER' ? page === 'RENTALS' : page === 'TRACKING';
 
   const notify = useCallback((type, text) => {
@@ -274,17 +255,18 @@ function Workspace({ session, onLogout, onSessionUpdated }) {
   const loadData = useCallback(async () => {
     if (getSession()?.user?.id !== actor.id) return;
     setBusy(true);
-    const isCentral=actor.role==='CENTRAL_ADMIN',isAdmin=['CENTRAL_ADMIN','RENTAL_ADMIN'].includes(actor.role),isOperations=isAdmin||actor.role==='STAFF';
-    const requests=[['me','/auth/me','user'],['reservations','/reservations','reservations'],['rentals','/rentals','rentals'],...(trackingVisible?[['tracking','/tracking/vehicles','vehicles']]:[]),['companies',isCentral?'/admin/companies':'/companies','companies'],
-      ...(isAdmin?[['summary','/admin/summary','summary'],['orders','/payment-orders','orders']]:actor.role==='CUSTOMER'?[['orders','/payment-orders','orders']]:[]),
+    const isCentral=actor.role==='CENTRAL_ADMIN',isRentalAdmin=actor.role==='RENTAL_ADMIN',isOperations=isRentalAdmin||actor.role==='STAFF';
+    const requests=[['me','/auth/me','user'],...(!isCentral?[['reservations','/reservations','reservations'],['rentals','/rentals','rentals']]:[]),...(trackingVisible?[['tracking','/tracking/vehicles','vehicles']]:[]),['companies',isCentral?'/admin/companies':'/companies','companies'],
+      ...(isRentalAdmin?[['summary','/admin/summary','summary'],['orders','/payment-orders','orders']]:actor.role==='CUSTOMER'?[['orders','/payment-orders','orders']]:[]),
       ...(isCentral?[['customers','/admin/customers','customers']]:[]),...(isOperations?[['fleet','/admin/fleet','fleet'],['maintenance','/maintenance','maintenance']]:[]),
-      ...(isAdmin?[['agreements',isCentral?'/admin/gps-agreements':'/rental/gps-agreements','agreements']]:[])];
+      ...(isCentral||isRentalAdmin?[['agreements',isCentral?'/admin/gps-agreements':'/rental/gps-agreements','agreements']]:[])];
     const results=await Promise.allSettled(requests.map(([,url])=>api(url)));
     if (getSession()?.user?.id !== actor.id) return;
     const next={},errors=[];
-    results.forEach((result,i)=>{const [key,,field]=requests[i];if(result.status==='fulfilled'){if(key==='me')syncSessionUser(result.value.user);else next[key]=result.value[field];}else errors.push(`${key}: ${result.reason.message}`);});
+    results.forEach((result,i)=>{const [key,,field]=requests[i];if(key==='rentals')next.rentalsReady=result.status==='fulfilled';if(result.status==='fulfilled'){if(key==='me')syncSessionUser(result.value.user);else next[key]=result.value[field];}else errors.push(`${key}: ${result.reason.message}`);});
     setData(current=>({...current,...next,loadErrors:errors,agreementError:errors.find(e=>e.startsWith('agreements:'))||null}));
-    setLastRefresh(new Date());setBusy(false);
+    if (results.some((result) => result.status === 'fulfilled')) setLastRefresh(new Date());
+    setBusy(false);
   }, [actor.role, syncSessionUser, trackingVisible]);
 
   useEffect(() => { loadData(); }, [loadData]);
@@ -302,8 +284,10 @@ function Workspace({ session, onLogout, onSessionUpdated }) {
       await action();
       notify('success', successMessage);
       await loadData();
+      return true;
     } catch (error) {
       notify('danger', error.message);
+      return false;
     }
   };
 
@@ -314,25 +298,29 @@ function Workspace({ session, onLogout, onSessionUpdated }) {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="sidebar-top">
-          <div className="brand-row"><div className="brand-mark"><span>TR</span></div><div><strong>TransRent</strong><small>Transportation Rental</small></div></div>
-          <div className="workspace-chip"><span className="pulse-dot" /> Local demo workspace</div>
+           <div className="brand-row"><div className="brand-mark"><span>TR</span></div><div><strong>TransRent</strong><small>Layanan Rental Kendaraan</small></div></div>
         </div>
         <nav className="sidebar-nav">
-          <div className="section-label">WORKSPACE</div>
+          <div className="section-label">MENU UTAMA</div>
           {navItems.map(([key, label, icon]) => <button key={key} title={label} aria-label={label} className={`nav-button ${page === key ? 'active' : ''}`} onClick={() => setPage(key)}><span className="nav-icon">{icon}</span><span>{label}</span></button>)}
         </nav>
         <div className="sidebar-bottom">
-          <div className="security-note"><span>⌁</span><div><strong>Payment gateway</strong><small>Status mengikuti provider backend.</small></div></div>
-          <div className="user-mini"><div className="avatar">{actor.name?.slice(0, 1).toUpperCase()}</div><div className="user-mini-copy"><strong>{actor.name}</strong><small>{roleLabels[actor.role]}</small></div><button title="Keluar" onClick={onLogout}>↪</button></div>
+          <div className="user-mini">
+            <button type="button" className="user-profile-link" onClick={() => setPage('PROFILE')} aria-label="Buka profil akun">
+              <div className="avatar">{actor.name?.slice(0, 1).toUpperCase()}</div>
+              <div className="user-mini-copy"><strong>{actor.name}</strong><small>{roleLabels[actor.role]}</small></div>
+            </button>
+            <button type="button" className="user-logout" title="Keluar" aria-label="Keluar" onClick={onLogout}>↪</button>
+          </div>
         </div>
       </aside>
       <main className="main-area">
-        <header className="topbar"><div><p className="eyebrow">{roleLabels[actor.role]} workspace</p><h1>{meta[0]}</h1><p className="page-subtitle">{meta[1]}</p></div><div className="topbar-actions"><span className="last-sync">Sync {lastRefresh.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span><button className="icon-button" onClick={loadData} disabled={busy} title="Refresh data">↻</button><button type="button" className="small-button" onClick={onLogout}>Keluar</button><div className="avatar large-avatar">{actor.name?.slice(0, 1).toUpperCase()}</div></div></header>
+        <header className="topbar"><div><p className="eyebrow">Ruang kerja {roleLabels[actor.role]}</p><h1>{meta[0]}</h1><p className="page-subtitle">{meta[1]}</p></div><div className="topbar-actions"><span className="last-sync">Sync {lastRefresh.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span><button className="icon-button" onClick={loadData} disabled={busy} title="Muat ulang data" aria-label="Muat ulang data">↻</button></div></header>
         {toast && <div className={`toast ${toast.type}`}>{toast.type === 'success' ? '✓' : '!'} {toast.text}</div>}
         <div className="content-area">
           {data.loadErrors?.length>0&&<div className="notice danger" role="alert"><strong>Sebagian data gagal dimuat; data sebelumnya tetap ditampilkan.</strong><ul>{data.loadErrors.map(e=><li key={e}>{e}</li>)}</ul><button className="small-button" onClick={loadData}>Coba lagi</button></div>}
           {actor.role === 'CUSTOMER' && <CustomerPages page={page} actor={actor} data={data} onRefresh={loadData} onNotify={notify} onCreated={() => { loadData(); setPage('RESERVATIONS'); }} />}
-          {actor.role !== 'CUSTOMER' && <OperationsPages page={page} actor={actor} data={data} onRefresh={loadData} onNotify={notify} runAction={runAction} />}
+          {actor.role !== 'CUSTOMER' && <OperationsPages page={page} actor={actor} data={data} onRefresh={loadData} onNotify={notify} runAction={runAction} onNavigate={setPage} />}
         </div>
       </main>
     </div>
@@ -343,26 +331,29 @@ function CustomerPages({ page, actor, data, onRefresh, onNotify, onCreated }) {
   if(page==='PAYMENTS')return <PaymentsPage actor={actor} orders={data.orders||[]} onRefresh={onRefresh} onNotify={onNotify} />;
   if (page === 'SEARCH') return <SearchPage onCreated={onCreated} onNotify={onNotify} />;
   if (page === 'RESERVATIONS') return <CustomerReservations reservations={data.reservations} onRefresh={onRefresh} onNotify={onNotify} />;
-  if (page === 'RENTALS') return <><RentalFinancePage actor={actor} rentals={data.rentals} onRefresh={onRefresh} onNotify={onNotify} /><TrackingPage tracking={data.tracking} onRefresh={onRefresh} onNotify={onNotify} /></>;
+  if (page === 'RENTALS') return <CustomerRentalPage actor={actor} rentals={data.rentals} tracking={data.tracking} onRefresh={onRefresh} onNotify={onNotify} />;
   return <ProfilePage actor={actor} />;
 }
 
-function OperationsPages({ page, actor, data, onRefresh, onNotify, runAction }) {
+function OperationsPages({ page, actor, data, onRefresh, onNotify, runAction, onNavigate }) {
+  if (actor.role === 'CENTRAL_ADMIN' && !['OVERVIEW','PROFILE','INVITATIONS','CUSTOMERS','COMPANIES','AGREEMENTS'].includes(page)) return <CentralOverview data={data} onNavigate={onNavigate} />;
   if(page==='PAYMENTS')return <PaymentsPage actor={actor} orders={data.orders||[]} onRefresh={onRefresh} onNotify={onNotify} />;
   if(page==='MASTER')return <MasterPage actor={actor} companies={data.companies} onRefresh={onRefresh} onNotify={onNotify} />;
   if(page==='INVITATIONS')return <InvitationsPage companies={data.companies} onRefresh={onRefresh} onNotify={onNotify} />;
-  if (page === 'OVERVIEW') return <OverviewPage actor={actor} summary={data.summary} reservations={data.reservations} rentals={data.rentals} />;
-  if (page === 'HANDOVER') return <HandoverPage reservations={data.reservations} onRefresh={onRefresh} onNotify={onNotify} />;
-  if (page === 'RETURNS') return <ReturnPage rentals={data.rentals} onRefresh={onRefresh} onNotify={onNotify} />;
+  if (page === 'OVERVIEW') return actor.role === 'CENTRAL_ADMIN' ? <CentralOverview data={data} onNavigate={onNavigate} /> : <OverviewPage actor={actor} summary={data.summary} reservations={data.reservations} rentals={data.rentals} />;
+  if (page === 'PROFILE') return <ProfilePage actor={actor} />;
+  if (page === 'HANDOVER') return <OperationsSchedulePage key="handover" type="HANDOVER" reservations={data.reservations} rentals={data.rentals} onRefresh={onRefresh} onNotify={onNotify} />;
+  if (page === 'RETURNS') return <OperationsSchedulePage key="returns" type="RETURN" reservations={data.reservations} rentals={data.rentals} onRefresh={onRefresh} onNotify={onNotify} />;
   if (page === 'TRACKING') return <TrackingPage actor={actor} tracking={data.tracking} onRefresh={onRefresh} onNotify={onNotify} />;
-  if (page === 'RESERVATIONS') return <AdminReservations reservations={data.reservations} onRefresh={onRefresh} onNotify={onNotify} actor={actor} />;
+  if (page === 'RESERVATIONS') return <AdminReservations reservations={data.reservations} rentals={data.rentals} actualAvailable={data.rentalsReady} onRefresh={onRefresh} onNotify={onNotify} actor={actor} />;
   if (page === 'RENTALS') return <AdminRentals rentals={data.rentals} onRefresh={onRefresh} onNotify={onNotify} actor={actor} />;
-  if (page === 'FLEET') return <FleetPage fleet={data.fleet} />;
+  if (page === 'FLEET') return <FleetPage fleet={data.fleet} actor={actor} companies={data.companies} onRefresh={onRefresh} onNotify={onNotify} />;
   if (page === 'MAINTENANCE') return <MaintenancePage maintenance={data.maintenance} fleet={data.fleet} runAction={runAction} actor={actor} />;
+  if (page === 'OBLIGATIONS') return <VehicleObligations fleet={data.fleet} onNotify={onNotify} />;
   if (page === 'CUSTOMERS') return <CentralCustomers customers={data.customers} runAction={runAction} />;
   if (page === 'COMPANIES') return <CompaniesPage companies={data.companies} onRefresh={onRefresh} onNotify={onNotify} runAction={runAction} />;
   if (page === 'AGREEMENTS' && actor.role === 'RENTAL_ADMIN') return <OwnerMouPage actor={actor} agreements={data.agreements} loadError={data.agreementError} onRefresh={onRefresh} onNotify={onNotify} />;
-  if (page === 'AGREEMENTS') return <GpsAgreementsPage agreements={data.agreements} companies={data.companies} onRefresh={onRefresh} onNotify={onNotify} />;
+  if (page === 'AGREEMENTS') return <GpsAgreementsPage agreements={data.agreements} companies={data.companies} onRefresh={onRefresh} onNotify={onNotify} runAction={runAction} />;
   return <OverviewPage actor={actor} summary={data.summary} reservations={data.reservations} rentals={data.rentals} />;
 }
 
@@ -375,12 +366,12 @@ function SearchPage({ onCreated, onNotify }) {
 
   const update = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
   const useBrowserLocation = () => {
-    if (!navigator.geolocation) return onNotify('danger', 'Browser tidak menyediakan Geolocation API.');
+     if (!navigator.geolocation) return onNotify('danger', 'Peramban tidak menyediakan layanan lokasi.');
     navigator.geolocation.getCurrentPosition((position) => {
       update('latitude', position.coords.latitude);
       update('longitude', position.coords.longitude);
-      onNotify('success', 'Lokasi browser berhasil digunakan.');
-    }, () => onNotify('danger', 'Lokasi browser tidak dapat diakses.'));
+       onNotify('success', 'Lokasi saya berhasil digunakan.');
+     }, () => onNotify('danger', 'Lokasi saya tidak dapat diakses.'));
   };
   const search = async (event) => {
     event?.preventDefault();
@@ -398,9 +389,9 @@ function SearchPage({ onCreated, onNotify }) {
 
   return (
     <div className="page-stack">
-      <section className="search-hero"><div><span className="mini-kicker">LOCATION-BASED SEARCH</span><h2>Temukan kendaraan yang <em>feasible</em> untukmu.</h2><p>TransRent memeriksa lokasi, periode rental, availability, dan GPS sebelum menampilkan rekomendasi.</p></div><button className="secondary-button" onClick={useBrowserLocation}>⌖ Gunakan lokasi browser</button></section>
-      <form className="filter-card" onSubmit={search}><div className="filter-title"><div><span className="section-label">SEARCH PARAMETERS</span><strong>Atur kebutuhan perjalanan</strong></div><span className="location-pill">● {Number(filters.latitude).toFixed(3)}, {Number(filters.longitude).toFixed(3)}</span></div><div className="form-grid search-grid"><label className="field"><span>Mulai rental</span><input type="date" value={filters.startDate} onChange={(event) => update('startDate', event.target.value)} /></label><label className="field"><span>Selesai rental</span><input type="date" value={filters.endDate} onChange={(event) => update('endDate', event.target.value)} /></label><label className="field"><span>Tipe kendaraan</span><select value={filters.type} onChange={(event) => update('type', event.target.value)}><option value="ALL">Semua tipe</option><option value="CAR">Mobil</option><option value="MOTORCYCLE">Motor</option></select></label><button className="primary-button search-button" disabled={busy}>{busy ? 'Mencari...' : 'Cari kendaraan →'}</button></div></form>
-      <div className="results-layout"><div className="map-wrap"><MapPanel results={results} /><div className="map-caption"><span className="map-legend blue" /> Cabang feasible <span className="map-legend muted" /> Radius delivery maksimal 15 km</div></div><div className="results-panel"><div className="results-heading"><div><span className="section-label">RECOMMENDATION</span><h3>{searched ? `${results.length} kendaraan ditemukan` : 'Belum ada pencarian'}</h3></div>{searched && <span className="sort-chip">Terdekat dulu</span>}</div>{searched && results.length === 0 && <EmptyState title="Belum ada kendaraan yang cocok" text="Coba ubah tipe atau periode rental." />}{!searched && <EmptyState title="Mulai dari lokasi dan periode" text="Hasil cabang serta kendaraan akan muncul di sini." />}{results.map((vehicle) => <VehicleCard key={vehicle.id} vehicle={vehicle} selected={selected?.id === vehicle.id} onSelect={() => setSelected(vehicle)} />)}</div></div>
+      <section className="search-hero"><div><span className="mini-kicker">PENCARIAN BERBASIS LOKASI</span><h2>Temukan kendaraan yang <em>sesuai</em> untukmu.</h2><p>TransRent memeriksa lokasi, periode rental, ketersediaan, dan GPS sebelum menampilkan pilihan kendaraan.</p></div><button className="secondary-button" onClick={useBrowserLocation}>⌖ Gunakan lokasi saya</button></section>
+      <form className="filter-card" onSubmit={search}><div className="filter-title"><div><span className="section-label">PENCARIAN</span><strong>Atur kebutuhan perjalanan</strong></div><span className="location-pill">● {Number(filters.latitude).toFixed(3)}, {Number(filters.longitude).toFixed(3)}</span></div><div className="form-grid search-grid"><label className="field"><span>Mulai rental</span><input type="date" value={filters.startDate} onChange={(event) => update('startDate', event.target.value)} /></label><label className="field"><span>Selesai rental</span><input type="date" value={filters.endDate} onChange={(event) => update('endDate', event.target.value)} /></label><label className="field"><span>Tipe kendaraan</span><select value={filters.type} onChange={(event) => update('type', event.target.value)}><option value="ALL">Semua tipe</option><option value="CAR">Mobil</option><option value="MOTORCYCLE">Motor</option></select></label><button className="primary-button search-button" disabled={busy}>{busy ? 'Mencari...' : 'Cari kendaraan →'}</button></div></form>
+      <div className="results-layout"><div className="map-wrap"><MapPanel results={results} /><div className="map-caption"><span className="map-legend blue" /> Cabang yang sesuai <span className="map-legend muted" /> Radius antar maksimal 15 km</div></div><div className="results-panel"><div className="results-heading"><div><span className="section-label">REKOMENDASI</span><h3>{searched ? `${results.length} kendaraan ditemukan` : 'Belum ada pencarian'}</h3></div>{searched && <span className="sort-chip">Terdekat dulu</span>}</div>{searched && results.length === 0 && <EmptyState title="Belum ada kendaraan yang cocok" text="Coba ubah tipe atau periode rental." />}{!searched && <EmptyState title="Mulai dari lokasi dan periode" text="Hasil cabang serta kendaraan akan muncul di sini." />}{results.map((vehicle) => <VehicleCard key={vehicle.id} vehicle={vehicle} selected={selected?.id === vehicle.id} onSelect={() => setSelected(vehicle)} />)}</div></div>
       {selected && <ReservationPanel vehicle={selected} filters={filters} onCreated={onCreated} onNotify={onNotify} onClose={() => setSelected(null)} />}
     </div>
   );
@@ -420,21 +411,34 @@ function ReservationPanel({ vehicle, filters, onCreated, onNotify, onClose }) {
       onCreated();
     } catch (error) { onNotify('danger', error.message); } finally { setBusy(false); }
   };
-  return <div className="drawer-backdrop"><aside className="reservation-drawer"><div className="drawer-header"><div><span className="section-label">CHECKOUT</span><h3>Konfirmasi reservasi</h3></div><button className="close-button" onClick={onClose}>×</button></div><div className="checkout-vehicle"><img src={vehicle.image} alt="" /><div><strong>{vehicle.name}</strong><span>{vehicle.company.name} · {vehicle.branch.name}</span><small>{formatCurrency(vehicle.pricePerDay)}/hari · {days} hari</small></div></div><form className="stack-form" onSubmit={submit}><div className="choice-grid"><button type="button" className={pickupMode === 'PICKUP' ? 'choice active' : 'choice'} onClick={() => setPickupMode('PICKUP')}><strong>Ambil di cabang</strong><small>{vehicle.branch.address}</small></button><button type="button" disabled={!vehicle.deliveryAllowed} className={pickupMode === 'DELIVERY' ? 'choice active' : 'choice'} onClick={() => setPickupMode('DELIVERY')}><strong>Diantar ke saya</strong><small>{vehicle.deliveryAllowed ? `Maks. ${vehicle.deliveryRadiusKm} km · tanpa biaya` : 'Di luar radius delivery'}</small></button></div>{pickupMode === 'DELIVERY' && <div className="delivery-box"><Field label="Alamat lengkap" value={delivery.address} onChange={(value) => setDelivery((current) => ({ ...current, address: value }))} required /><div className="form-grid two"><Field label="Nomor penerima" value={delivery.recipientPhone} onChange={(value) => setDelivery((current) => ({ ...current, recipientPhone: value }))} required /><Field label="Catatan" value={delivery.notes} onChange={(value) => setDelivery((current) => ({ ...current, notes: value }))} /></div><p className="helper-text">Lokasi delivery mengikuti lokasi pencarian: {Number(filters.latitude).toFixed(4)}, {Number(filters.longitude).toFixed(4)}.</p></div>}<div className="checkout-summary"><span>Biaya sewa <b>{formatCurrency(vehicle.pricePerDay * days)}</b></span><span>Deposit <b>{formatCurrency(vehicle.deposit)}</b></span><span className="total-line">Total simulasi <strong>{formatCurrency(vehicle.pricePerDay * days + vehicle.deposit)}</strong></span></div><button className="primary-button wide" disabled={busy}>{busy ? 'Menyimpan...' : 'Buat reservasi →'}</button></form></aside></div>;
+  return <div className="drawer-backdrop"><aside className="reservation-drawer"><div className="drawer-header"><div><span className="section-label">PEMBAYARAN</span><h3>Konfirmasi reservasi</h3></div><button className="close-button" onClick={onClose}>×</button></div><div className="checkout-vehicle"><img src={vehicleImageSrc(vehicle.image)} onError={onVehicleImageError} alt="" /><div><strong>{vehicle.name}</strong><span>{vehicle.company.name} · {vehicle.branch.name}</span><small>{formatCurrency(vehicle.pricePerDay)}/hari · {days} hari</small></div></div><form className="stack-form" onSubmit={submit}><div className="choice-grid"><button type="button" className={pickupMode === 'PICKUP' ? 'choice active' : 'choice'} onClick={() => setPickupMode('PICKUP')}><strong>Ambil di cabang</strong><small>{vehicle.branch.address}</small></button><button type="button" disabled={!vehicle.deliveryAllowed} className={pickupMode === 'DELIVERY' ? 'choice active' : 'choice'} onClick={() => setPickupMode('DELIVERY')}><strong>Diantar ke saya</strong><small>{vehicle.deliveryAllowed ? `Maks. ${vehicle.deliveryRadiusKm} km · tanpa biaya` : 'Di luar radius antar'}</small></button></div>{pickupMode === 'DELIVERY' && <div className="delivery-box"><Field label="Alamat lengkap" value={delivery.address} onChange={(value) => setDelivery((current) => ({ ...current, address: value }))} required /><div className="form-grid two"><Field label="Nomor penerima" value={delivery.recipientPhone} onChange={(value) => setDelivery((current) => ({ ...current, recipientPhone: value }))} required /><Field label="Catatan" value={delivery.notes} onChange={(value) => setDelivery((current) => ({ ...current, notes: value }))} /></div><p className="helper-text">Lokasi antar mengikuti lokasi pencarian: {Number(filters.latitude).toFixed(4)}, {Number(filters.longitude).toFixed(4)}.</p></div>}<div className="checkout-summary"><span>Biaya sewa <b>{formatCurrency(vehicle.pricePerDay * days)}</b></span><span>Deposit <b>{formatCurrency(vehicle.deposit)}</b></span><span className="total-line">Total reservasi <strong>{formatCurrency(vehicle.pricePerDay * days + vehicle.deposit)}</strong></span></div><button className="primary-button wide" disabled={busy}>{busy ? 'Menyimpan...' : 'Buat reservasi →'}</button></form></aside></div>;
 }
 
 function VehicleCard({ vehicle, selected, onSelect }) {
-  return <article className={`vehicle-card ${selected ? 'selected' : ''}`} onClick={onSelect}><img src={vehicle.image} alt="" /><div className="vehicle-card-body"><div className="vehicle-card-top"><div><span className="vehicle-type">{vehicle.type === 'CAR' ? 'MOBIL' : 'MOTOR'}</span><h4>{vehicle.name}</h4></div><span className="distance-badge">{vehicle.distanceKm} km</span></div><p className="muted-line">{vehicle.company.name} · {vehicle.branch.name}</p><div className="vehicle-specs"><span>◌ {vehicle.transmission}</span><span>♧ {vehicle.seats} kursi</span><span className={vehicle.gpsStatus === 'READY' ? 'gps-ready' : 'gps-warning'}>⌁ {humanStatus(vehicle.gpsStatus)}</span></div><div className="vehicle-card-bottom"><div><strong>{formatCurrency(vehicle.pricePerDay)}</strong><small>/ hari</small></div><button className="small-button">Pilih →</button></div></div></article>;
+  return <article className={`vehicle-card ${selected ? 'selected' : ''}`} onClick={onSelect}><img src={vehicleImageSrc(vehicle.image)} onError={onVehicleImageError} alt="" /><div className="vehicle-card-body"><div className="vehicle-card-top"><div><span className="vehicle-type">{vehicle.type === 'CAR' ? 'MOBIL' : 'MOTOR'}</span><h4>{vehicle.name}</h4></div><span className="distance-badge">{vehicle.distanceKm} km</span></div><p className="muted-line">{vehicle.company.name} · {vehicle.branch.name}</p><div className="vehicle-specs"><span>◌ {humanTransmission(vehicle.transmission)}</span><span>♧ {vehicle.seats} kursi</span><span className={vehicle.gpsStatus === 'READY' ? 'gps-ready' : 'gps-warning'}>⌁ {humanStatus(vehicle.gpsStatus)}</span></div><div className="vehicle-card-bottom"><div><strong>{formatCurrency(vehicle.pricePerDay)}</strong><small>/ hari</small></div><button className="small-button">Pilih →</button></div></div></article>;
 }
 
 function CustomerReservations({ reservations, onRefresh, onNotify }) {
   const [order,setOrder]=useState(null);
   const [selected, setSelected] = useState(null);
   const [finance, setFinance] = useState(null);
+  const [filter, setFilter] = useState('ALL');
+  const filters = [
+    { key: 'ALL', label: 'Semua', statuses: null },
+    { key: 'COMPLETED', label: 'Selesai', statuses: ['COMPLETED'] },
+    { key: 'RENTED', label: 'Sedang disewa', statuses: ['RENTED', 'ACTIVE', 'RETURN_PENDING_REVIEW'] },
+    { key: 'CANCELLED', label: 'Dibatalkan', statuses: ['CANCELLED', 'EXPIRED'] },
+    { key: 'PENDING_PAYMENT', label: 'Menunggu pembayaran', statuses: ['PENDING_PAYMENT'] },
+    { key: 'CONFIRMED', label: 'Dikonfirmasi', statuses: ['CONFIRMED'] }
+  ];
+  const visibleReservations = useMemo(() => {
+    const selectedFilter = filters.find((item) => item.key === filter);
+    return selectedFilter?.statuses ? reservations.filter((reservation) => selectedFilter.statuses.includes(reservation.status)) : reservations;
+  }, [filter, reservations]);
   const pay = async (id) => {
     try {
       const result=await api(`/reservations/${id}/checkout`, { method: 'POST' });setOrder({...result.order,checkout:result.checkout});
-      onNotify('success', result.checkout ? 'Checkout Midtrans dibuka.' : 'Tagihan dibuat.');
+      onNotify('success', result.checkout ? 'Pembayaran Midtrans dibuka.' : 'Tagihan dibuat.');
       onRefresh();
       return true;
     } catch (error) {
@@ -442,27 +446,109 @@ function CustomerReservations({ reservations, onRefresh, onNotify }) {
       return false;
     }
   };
-  return <div className="page-stack"><SectionIntro eyebrow="MY RESERVATIONS" title="Semua reservasi dalam satu tempat" text="Bayar reservasi yang masih pending atau lihat detail perjalananmu." /><div className="list-stack">{reservations.length === 0 ? <EmptyState title="Belum ada reservasi" text="Cari kendaraan untuk membuat reservasi pertamamu." /> : reservations.map((reservation) => <ReservationRow key={reservation.id} reservation={reservation} onDetail={setSelected} action={<>{reservation.status === 'PENDING_PAYMENT' && <button type="button" className="small-button primary" onClick={() => pay(reservation.id)}>Checkout pembayaran</button>}{['PENDING_PAYMENT','CONFIRMED'].includes(reservation.status) && <button type="button" className="small-button danger" onClick={() => setFinance({ kind: 'CANCEL', target: reservation })}>Batalkan reservasi</button>}</>} />)}</div>{order&&<PaymentDialog actor={{role:"CUSTOMER"}} order={order} onClose={()=>setOrder(null)} onDone={onRefresh} />}{finance && <FinanceModal {...finance} onClose={() => setFinance(null)} onRefresh={onRefresh} onNotify={onNotify} />}{selected && <ReservationDetailDrawer reservation={selected} onClose={() => setSelected(null)} onPay={async () => { if (await pay(selected.id)) setSelected(null); }} />}</div>;
+  return <div className="page-stack"><SectionIntro eyebrow="RESERVASI SAYA" title="Semua reservasi dalam satu tempat" text="Gunakan filter untuk memisahkan reservasi berdasarkan status, lalu buka detail perjalananmu." /><div className="category-filters" role="tablist" aria-label="Filter reservasi">{filters.map((item) => { const count = item.statuses ? reservations.filter((reservation) => item.statuses.includes(reservation.status)).length : reservations.length; return <button key={item.key} type="button" role="tab" aria-selected={filter === item.key} className={`category-filter ${filter === item.key ? 'active' : ''}`} onClick={() => setFilter(item.key)}><span>{item.label}</span><strong>{count}</strong></button>; })}</div><div className="list-stack">{reservations.length === 0 ? <EmptyState title="Belum ada reservasi" text="Cari kendaraan untuk membuat reservasi pertamamu." /> : visibleReservations.length === 0 ? <EmptyState title="Belum ada reservasi di filter ini" text="Pilih filter lain untuk melihat status reservasi yang berbeda." /> : visibleReservations.map((reservation) => <ReservationRow key={reservation.id} reservation={reservation} onDetail={setSelected} action={<>{reservation.status === 'PENDING_PAYMENT' && <button type="button" className="small-button primary" onClick={() => pay(reservation.id)}>Lanjutkan pembayaran</button>}{['PENDING_PAYMENT','CONFIRMED'].includes(reservation.status) && <button type="button" className="small-button danger" onClick={() => setFinance({ kind: 'CANCEL', target: reservation })}>Batalkan reservasi</button>}</>} />)}</div>{order&&<PaymentDialog actor={{role:"CUSTOMER"}} order={order} onClose={()=>setOrder(null)} onDone={onRefresh} />}{finance && <FinanceModal {...finance} onClose={() => setFinance(null)} onRefresh={onRefresh} onNotify={onNotify} />}{selected && <ReservationDetailDrawer reservation={selected} onClose={() => setSelected(null)} onPay={async () => { if (await pay(selected.id)) setSelected(null); }} />}</div>;
 }
 
-function AdminReservations({ reservations, onRefresh, onNotify, actor }) {
+const reservationStatusFilters = [
+  { key: 'ALL', label: 'Semua status' },
+  { key: 'CONFIRMED', label: 'Dikonfirmasi' },
+  { key: 'PAYMENT', label: 'Menunggu pembayaran' },
+  { key: 'RENTED', label: 'Sedang disewa' },
+  { key: 'RETURN_PENDING', label: 'Menunggu penyelesaian' },
+  { key: 'COMPLETED', label: 'Selesai' },
+  { key: 'CANCELLED', label: 'Dibatalkan / kedaluwarsa' },
+  { key: 'UNKNOWN', label: 'Kondisi belum tersedia' }
+];
+const reservationActivityFilters = [
+  { key: 'ALL', label: 'Semua kegiatan' },
+  { key: 'HANDOVER', label: 'Serah terima' },
+  { key: 'RENTAL', label: 'Masa sewa' },
+  { key: 'RETURN', label: 'Pengembalian' }
+];
+
+function AdminReservations({ reservations, rentals, actualAvailable, onRefresh, onNotify, actor }) {
   const [selected, setSelected] = useState(null);
   const [detail, setDetail] = useState(null);
   const [finance, setFinance] = useState(null);
-  const confirmed = reservations.filter((reservation) => reservation.status === 'CONFIRMED');
-  return <div className="page-stack"><SectionIntro eyebrow="RESERVATION INBOX" title="Reservasi yang perlu diproses" text="Handover hanya tersedia setelah pembayaran berhasil dan GPS kendaraan READY." /><div className="list-stack">{reservations.length === 0 ? <EmptyState title="Inbox masih kosong" text="Belum ada reservasi dari customer." /> : reservations.map((reservation) => <ReservationRow key={reservation.id} reservation={reservation} onDetail={setDetail} action={<>{reservation.status === 'CONFIRMED' && <button type="button" className="small-button primary" onClick={() => setSelected(reservation)}>Mulai handover</button>}{['PENDING_PAYMENT','CONFIRMED'].includes(reservation.status) && <button type="button" className="small-button danger" onClick={() => setFinance({ kind: 'CANCEL', target: reservation })}>Batalkan reservasi</button>}</>} />)}</div>{finance && <FinanceModal {...finance} onClose={() => setFinance(null)} onRefresh={onRefresh} onNotify={onNotify} />}{detail && <ReservationDetailDrawer reservation={detail} showCustomer onClose={() => setDetail(null)} />}{selected && <InspectionModal mode="BEFORE" target={{ reservation: selected }} onClose={() => setSelected(null)} onDone={() => { setSelected(null); onNotify('success', 'Handover dan inspeksi BEFORE berhasil disimpan.'); onRefresh(); }} actor={actor} />}</div>;
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [activityFilter, setActivityFilter] = useState('ALL');
+  const [month, setMonth] = useState(todayString().slice(0, 7));
+  const [selectedDate, setSelectedDate] = useState('');
+  const [calendarOpen, setCalendarOpen] = useState(true);
+  const today = todayString();
+  const records = useMemo(() => prepareCalendarRecords(reservations, rentals, today, actualAvailable), [reservations, rentals, today, actualAvailable]);
+  const statusItems = useMemo(() => statusFilter === 'ALL' ? records : records.filter((record) => calendarReservationStatus(record).key === statusFilter), [records, statusFilter]);
+  const activityItems = records.filter((record) => matchesCalendarActivity(record, selectedDate, activityFilter));
+  const visible = statusItems.filter((record) => matchesCalendarActivity(record, selectedDate, activityFilter));
+  const entries = useMemo(() => buildCalendarEntries(statusItems, month, activityFilter), [statusItems, month, activityFilter]);
+
+  return <div className="page-stack">
+    <SectionIntro eyebrow="RESERVASI MASUK" title="Kelola reservasi pelanggan" text="Pilih tanggal dan jenis kegiatan untuk melihat jadwal serta kondisi kendaraan yang tercatat." />
+    {!actualAvailable && <div className="notice reservation-calendar-alert" role="status">Kondisi sebenarnya belum tersedia. Jadwal reservasi tetap dapat dilihat.</div>}
+    <div className="reservation-filter-block"><span className="section-label">JENIS KEGIATAN</span><div className="category-filters" role="tablist" aria-label="Jenis kegiatan reservasi">{reservationActivityFilters.map((item) => <button type="button" role="tab" aria-selected={activityFilter === item.key} key={item.key} className={`category-filter ${activityFilter === item.key ? 'active' : ''}`} onClick={() => setActivityFilter(item.key)}><span>{item.label}</span><strong>{statusItems.filter((record) => matchesCalendarActivity(record, selectedDate, item.key)).length}</strong></button>)}</div></div>
+    <div className="reservation-filter-block"><span className="section-label">STATUS RESERVASI</span><div className="schedule-toolbar">
+      <div className="category-filters" role="tablist" aria-label="Filter status reservasi">{reservationStatusFilters.filter((item) => item.key !== 'UNKNOWN' || statusFilter === 'UNKNOWN' || activityItems.some((record) => calendarReservationStatus(record).key === 'UNKNOWN')).map((item) => <button type="button" role="tab" aria-selected={statusFilter === item.key} key={item.key} className={`category-filter ${statusFilter === item.key ? 'active' : ''}`} onClick={() => setStatusFilter(item.key)}><span>{item.label}</span><strong>{item.key === 'ALL' ? activityItems.length : activityItems.filter((record) => calendarReservationStatus(record).key === item.key).length}</strong></button>)}</div>
+      <button type="button" className="secondary-button schedule-calendar-toggle" aria-expanded={calendarOpen} aria-controls="reservation-calendar" onClick={() => setCalendarOpen(!calendarOpen)}>{calendarOpen ? 'Tutup kalender' : 'Lihat kalender'}</button>
+    </div></div>
+    <div className={`schedule-content reservation-calendar-layout ${calendarOpen ? 'has-calendar' : ''}`}>
+      <div className="schedule-results">
+        <div className="schedule-results-heading"><div><span className="section-label">DAFTAR RESERVASI</span><h3>{selectedDate ? `Kegiatan ${readableDay(selectedDate)}` : 'Semua tanggal'}</h3><p>Jadwal dan catatan sebenarnya mengikuti waktu Bali (WITA). Status menunjukkan kondisi terbaru.</p></div><div className="schedule-results-meta"><span className="soft-chip" aria-live="polite">{visible.length} reservasi</span>{selectedDate && <button type="button" className="text-button" onClick={() => setSelectedDate('')}>Semua tanggal</button>}</div></div>
+        <div className="list-stack">{!reservations.length ? <EmptyState title="Belum ada reservasi" text="Reservasi pelanggan akan muncul di sini." /> : !visible.length ? <EmptyState title="Belum ada reservasi di pilihan ini" text="Pilih kegiatan, status, atau tanggal lain untuk melihat reservasi." /> : visible.map((record) => {
+          const reservation = record.reservation;
+          return <ReservationRow key={reservation.id} reservation={reservation} onDetail={setDetail} calendarInfo={{ labels: calendarDayLabels(record, selectedDate, activityFilter), summary: calendarActualSummary(record, readableDay), status: calendarReservationStatus(record) }} action={<>{reservation.status === 'CONFIRMED' && <button type="button" className="small-button primary" onClick={() => setSelected(reservation)}>Mulai serah terima</button>}{['PENDING_PAYMENT','CONFIRMED'].includes(reservation.status) && <button type="button" className="small-button danger" onClick={() => setFinance({ kind: 'CANCEL', target: reservation })}>Batalkan reservasi</button>}</>} />;
+        })}</div>
+      </div>
+      {calendarOpen && <div id="reservation-calendar"><ScheduleCalendar month={month} setMonth={setMonth} selected={selectedDate} entries={entries} onSelect={(day) => setSelectedDate(day === selectedDate ? '' : day)} entryLabel="reservasi" calendarLabel="Kalender kegiatan reservasi" hint="Angka menunjukkan jumlah reservasi sesuai kegiatan dan status yang dipilih." /></div>}
+    </div>
+    {finance && <FinanceModal {...finance} onClose={() => setFinance(null)} onRefresh={onRefresh} onNotify={onNotify} />}
+    {detail && <ReservationDetailDrawer reservation={detail} showCustomer onClose={() => setDetail(null)} />}
+    {selected && <InspectionModal mode="BEFORE" target={{ reservation: selected }} onClose={() => setSelected(null)} onDone={() => { setSelected(null); onNotify('success', 'Serah terima dan pemeriksaan awal berhasil disimpan.'); onRefresh(); }} actor={actor} />}
+  </div>;
 }
 
-function HandoverPage({ reservations, onRefresh, onNotify }) {
+function OperationsSchedulePage({ type, reservations, rentals, onRefresh, onNotify }) {
   const [selected, setSelected] = useState(null);
-  const confirmed = reservations.filter((reservation) => reservation.status === 'CONFIRMED');
-  return <div className="page-stack"><SectionIntro eyebrow="STAFF DESK" title="Handover hari ini" text="Isi checklist dan catatan kondisi. Foto/tanda tangan opsional sebagai placeholder, belum diverifikasi." /><div className="action-grid">{confirmed.length === 0 ? <EmptyState title="Tidak ada handover tertunda" text="Reservasi yang sudah dibayar akan muncul di sini." /> : confirmed.map((reservation) => <article className="task-card" key={reservation.id}><div className="task-card-head"><span className="task-icon">↗</span><StatusBadge value={reservation.status} /></div><strong>{reservation.vehicle.name}</strong><span>{reservation.customer.name} · {formatDate(reservation.startDate)}</span><small>{reservation.pickupMode === 'DELIVERY' ? 'Delivery ke customer' : reservation.branch?.name}</small><button className="secondary-button" onClick={() => setSelected(reservation)}>Buka inspeksi BEFORE</button></article>)}</div>{selected && <InspectionModal mode="BEFORE" target={{ reservation: selected }} onClose={() => setSelected(null)} onDone={() => { setSelected(null); onNotify('success', 'Handover berhasil disimpan.'); onRefresh(); }} />}</div>;
+  const [viewing, setViewing] = useState(null);
+  const [section, setSection] = useState('SCHEDULE');
+  const isHandover = type === 'HANDOVER';
+
+  const completed = (result) => {
+    const savedRental = result?.rental;
+    const rental = savedRental?.id ? { ...selected, ...savedRental, vehicle: savedRental.vehicle || selected?.vehicle, customer: savedRental.customer || selected?.customer } : null;
+    setSelected(null);
+    setSection('HISTORY');
+    onNotify('success', `${isHandover ? 'Pemeriksaan awal' : 'Pemeriksaan akhir'} tersimpan di riwayat.`);
+    onRefresh();
+    if (rental) setViewing(rental);
+  };
+
+  return <div className="page-stack">
+    <SectionIntro eyebrow="PETUGAS RENTAL" title={isHandover ? 'Serah terima kendaraan' : 'Pengembalian kendaraan'} text={isHandover ? 'Lihat jadwal, catat kondisi awal, dan buka kembali hasil pemeriksaan.' : 'Lihat jadwal, periksa kondisi awal, lalu catat kondisi saat kendaraan kembali.'} />
+    <OperationsSchedule type={type} reservations={reservations} rentals={rentals} section={section} onSectionChange={setSection} onStart={setSelected} onView={setViewing} />
+    {selected && <InspectionModal mode={isHandover ? 'BEFORE' : 'AFTER'} target={isHandover ? { reservation: selected } : { rental: selected }} onClose={() => setSelected(null)} onDone={completed} />}
+    {viewing && <InspectionComparisonDialog rental={viewing} onClose={() => setViewing(null)} />}
+  </div>;
 }
 
-function ReturnPage({ rentals, onRefresh, onNotify }) {
-  const [selected, setSelected] = useState(null);
-  const active = rentals.filter((rental) => rental.status === 'ACTIVE');
-  return <div className="page-stack"><SectionIntro eyebrow="RETURN DESK" title="Return kendaraan" text="Catat hasil inspeksi dan kerusakan sebelum refund. Foto sementara placeholder opsional." /><div className="action-grid">{active.length === 0 ? <EmptyState title="Tidak ada rental aktif" text="Rental aktif akan muncul di sini saat handover selesai." /> : active.map((rental) => <article className="task-card" key={rental.id}><div className="task-card-head"><span className="task-icon return">↙</span><StatusBadge value={rental.status} /></div><strong>{rental.vehicle.name}</strong><span>{rental.customer.name} · selesai {formatDate(rental.endDate)}</span><small>{rental.vehicle.branch.name}</small><button className="secondary-button" onClick={() => setSelected(rental)}>Buka inspeksi AFTER</button></article>)}</div>{selected && <InspectionModal mode="AFTER" target={{ rental: selected }} onClose={() => setSelected(null)} onDone={() => { setSelected(null); onNotify('success', 'Return dan inspeksi AFTER berhasil disimpan.'); onRefresh(); }} />}</div>;
+function CustomerRentalPage({ actor, rentals, tracking, onRefresh, onNotify }) {
+  const [category, setCategory] = useState('SETTLEMENT');
+  const categories = [
+    { key: 'SETTLEMENT', label: 'Rental & penyelesaian', text: 'Denda, sengketa, dan pengembalian dana', count: rentals.length },
+    { key: 'TRACKING', label: 'Pelacakan kendaraan', text: 'Lokasi kendaraan yang sedang disewa', count: tracking.length }
+  ];
+
+  return <div className="page-stack rental-workspace">
+    <div className="category-tabs category-tabs--split" role="tablist" aria-label="Kategori rental">
+      {categories.map((item) => <button key={item.key} type="button" role="tab" aria-selected={category === item.key} className={`category-tab ${category === item.key ? 'active' : ''}`} onClick={() => setCategory(item.key)}>
+        <span className="category-tab-icon">{item.key === 'TRACKING' ? '⌁' : '◉'}</span>
+        <span className="category-tab-copy"><strong>{item.label}</strong><small>{item.text}</small></span>
+        <b>{item.count}</b>
+      </button>)}
+    </div>
+    <div className="rental-workspace-content">
+      {category === 'SETTLEMENT' ? <RentalFinancePage actor={actor} rentals={rentals} onRefresh={onRefresh} onNotify={onNotify} /> : <TrackingPage tracking={tracking} onRefresh={onRefresh} onNotify={onNotify} />}
+    </div>
+  </div>;
 }
 
 function AdminRentals(props) { return <RentalFinancePage {...props} />; }
@@ -470,24 +556,41 @@ function AdminRentals(props) { return <RentalFinancePage {...props} />; }
 function RentalFinancePage({ actor, rentals, onRefresh, onNotify }) {
   const [finance, setFinance] = useState(null);
   const [detail, setDetail] = useState(null);
+  const [category, setCategory] = useState('ALL');
   const isCustomer = actor.role === 'CUSTOMER';
   const isAdmin = ['RENTAL_ADMIN','CENTRAL_ADMIN'].includes(actor.role);
-  return <div className="page-stack"><SectionIntro eyebrow="RENTAL SETTLEMENT" title={isCustomer ? 'Rental, denda dan refund saya' : 'Review return dan penyelesaian sengketa'} text="Deposit digunakan untuk denda. Selesaikan sengketa dan lunasi selisih denda sebelum admin menutup rental. Pembayaran dicatat melalui tagihan internal dan diperiksa admin. Belum terhubung bank/Midtrans." />
-    {!rentals.length && <EmptyState title="Belum ada rental" text="Rental muncul setelah handover." />}
-    {rentals.map((rental) => <article className="panel" key={rental.id}>
+  const rentalCategory = (rental) => {
+    if (rental.status === 'COMPLETED') return 'COMPLETED';
+    if (['ACTIVE', 'RENTED'].includes(rental.status)) return 'ACTIVE';
+    return 'SETTLEMENT';
+  };
+  const filters = [
+    { key: 'ALL', label: 'Semua rental' },
+    { key: 'ACTIVE', label: 'Sedang berjalan' },
+    { key: 'SETTLEMENT', label: 'Perlu penyelesaian' },
+    { key: 'COMPLETED', label: 'Selesai' }
+  ];
+  const visibleRentals = rentals.filter((rental) => category === 'ALL' || rentalCategory(rental) === category);
+  return <div className="page-stack rental-settlement-page"><SectionIntro eyebrow="PENYELESAIAN RENTAL" title={isCustomer ? 'Rental, denda dan pengembalian dana saya' : 'Pemeriksaan pengembalian dan penyelesaian sengketa'} text="Kelompokkan rental berdasarkan statusnya untuk melihat denda, sengketa, pelunasan, dan pengembalian dana dengan lebih terarah." />
+    <div className="category-filters" role="tablist" aria-label="Filter status rental">
+      {filters.map((item) => <button key={item.key} type="button" role="tab" aria-selected={category === item.key} className={`category-filter ${category === item.key ? 'active' : ''}`} onClick={() => setCategory(item.key)}><span>{item.label}</span><strong>{item.key === 'ALL' ? rentals.length : rentals.filter((rental) => rentalCategory(rental) === item.key).length}</strong></button>)}
+    </div>
+    {!rentals.length && <EmptyState title="Belum ada rental" text="Rental muncul setelah serah terima." />}
+    {rentals.length > 0 && visibleRentals.length === 0 && <EmptyState title="Belum ada rental di kategori ini" text="Pilih kategori lain untuk melihat rental yang tersedia." />}
+    {visibleRentals.map((rental) => <article className="panel rental-card" key={rental.id}>
       <div className="panel-heading"><div><h3>{rental.vehicle?.name || rental.id}</h3><p>{rental.customer?.name} · {formatDate(rental.startDate)}—{formatDate(rental.endDate)}</p></div><StatusBadge value={rental.status} /></div>
-      <button className="small-button" onClick={() => setDetail(rental)}>Lihat detail rental</button>
-      {rental.settlement && <div className="detail-pricing"><DetailPrice label="Deposit" value={rental.reservation?.depositAmount || 0} /><DetailPrice label="Total denda saat ini" value={rental.settlement.fineTotal} /><DetailPrice label="Deposit terpakai" value={rental.settlement.depositApplied} /><DetailPrice label="Selisih belum dibayar" value={rental.settlement.balanceDue} /><DetailPrice label="Sisa deposit untuk refund" value={rental.settlement.refundAmount} /></div>}
+      <div className="rental-inspection-actions"><button className="small-button" onClick={() => setDetail(rental)}>Lihat detail rental</button><InspectionComparisonButton rental={rental} /></div>
+      {rental.settlement && <div className="detail-pricing"><DetailPrice label="Deposit" value={rental.reservation?.depositAmount || 0} /><DetailPrice label="Total denda saat ini" value={rental.settlement.fineTotal} /><DetailPrice label="Deposit terpakai" value={rental.settlement.depositApplied} /><DetailPrice label="Selisih belum dibayar" value={rental.settlement.balanceDue} /><DetailPrice label="Sisa deposit untuk pengembalian dana" value={rental.settlement.refundAmount} /></div>}
       {(rental.fines || []).map((fine) => <div className="detail-section" key={fine.id}><strong>Denda {formatCurrency(fine.amount)} · {humanStatus(fine.status)}</strong><ul>{(fine.damageItems || []).map((item, i) => <li key={i}>{typeof item === 'string' ? item : `${item.label || item.name || item.description || item.type || 'Kerusakan'}: ${formatCurrency(item.amount)}`}</li>)}</ul>
         {isCustomer && rental.status === 'RETURN_PENDING_REVIEW' && !rental.finePayment && ['ISSUED','ADJUSTED'].includes(fine.status) && <button className="small-button" onClick={() => setFinance({ kind: 'DISPUTE', target: fine })}>Ajukan sengketa</button>}
-        {(rental.disputes || []).filter((d) => d.fineId === fine.id).map((d) => <div className="notice" key={d.id}><strong>Sengketa: {humanStatus(d.status)}</strong><p>Alasan customer: {d.reason}</p>{d.resolvedAt && <><p>Keputusan admin: {d.resolutionNotes}</p><p>{d.originalAmount != null && d.finalAmount != null ? `${formatCurrency(d.originalAmount)} → ${formatCurrency(d.finalAmount)}` : 'Nominal historis tidak tercatat'} · {formatDateTime(d.resolvedAt)}</p></>}{isAdmin && d.status === 'OPEN' && <button className="small-button primary" onClick={() => setFinance({ kind: 'RESOLVE', target: { ...d, fineAmount: fine.amount } })}>Putuskan sengketa</button>}</div>)}
+        {(rental.disputes || []).filter((d) => d.fineId === fine.id).map((d) => <div className="notice" key={d.id}><strong>Sengketa: {humanStatus(d.status)}</strong><p>Alasan pelanggan: {d.reason}</p>{d.resolvedAt && <><p>Keputusan pengelola: {d.resolutionNotes}</p><p>{d.originalAmount != null && d.finalAmount != null ? `${formatCurrency(d.originalAmount)} → ${formatCurrency(d.finalAmount)}` : 'Nominal historis tidak tercatat'} · {formatDateTime(d.resolvedAt)}</p></>}{isAdmin && d.status === 'OPEN' && <button className="small-button primary" onClick={() => setFinance({ kind: 'RESOLVE', target: { ...d, fineAmount: fine.amount } })}>Putuskan sengketa</button>}</div>)}
       </div>)}
       {rental.finePayment && <div className="notice success">Pelunasan tercatat {formatCurrency(rental.finePayment.amount)} · {formatDateTime(rental.finePayment.paidAt)} · Bukti {rental.finePayment.id}</div>}
       {rental.settlement?.disputed && <p className="red-text">Sengketa terbuka: pembayaran selisih dan penutupan rental ditunda.</p>}
-      {isCustomer && rental.settlement?.balanceDue > 0 && !rental.settlement.disputed && <button className="primary-button" onClick={() => setFinance({ kind: 'PAY_FINE', target: rental })}>Checkout selisih denda</button>}
-      {isAdmin && rental.refund?.status === 'PENDING_CONFIRMATION' && <button className="primary-button" disabled={rental.settlement?.disputed || rental.settlement?.balanceDue > 0} onClick={() => setFinance({ kind: 'REFUND', target: rental })}>Review & setujui penyelesaian</button>}
-      {isAdmin&&rental.refund?.provider==='INTERNAL_MANUAL'&&rental.refund?.status==='APPROVED'&&rental.refund.amount>0&&<button className="primary-button" onClick={()=>setFinance({kind:'REFUND_PAID',target:rental})}>Catat pembayaran refund deposit</button>}{rental.refund && <p>Refund: {formatCurrency(rental.refund.amount)} · {rental.refund.provider==='INTERNAL_MANUAL'&&rental.refund.status==='APPROVED'?'Disetujui — menunggu pencatatan pengembalian':humanStatus(rental.refund.status)}</p>}
-      {rental.vehicle?.repairRequired && <p className="red-text">Kendaraan perlu REPAIR selesai sebelum tersedia kembali.</p>}
+       {isCustomer && rental.settlement?.balanceDue > 0 && !rental.settlement.disputed && <button className="primary-button" onClick={() => setFinance({ kind: 'PAY_FINE', target: rental })}>Bayar selisih denda</button>}
+      {isAdmin && rental.refund?.status === 'PENDING_CONFIRMATION' && <button className="primary-button" disabled={rental.settlement?.disputed || rental.settlement?.balanceDue > 0} onClick={() => setFinance({ kind: 'REFUND', target: rental })}>Periksa & setujui penyelesaian</button>}
+      {isAdmin&&rental.refund?.provider==='INTERNAL_MANUAL'&&rental.refund?.status==='APPROVED'&&rental.refund.amount>0&&<button className="primary-button" onClick={()=>setFinance({kind:'REFUND_PAID',target:rental})}>Catat pengembalian dana deposit</button>}{rental.refund && <p>Pengembalian dana: {formatCurrency(rental.refund.amount)} · {rental.refund.provider==='INTERNAL_MANUAL'&&rental.refund.status==='APPROVED'?'Disetujui — menunggu pencatatan pengembalian':humanStatus(rental.refund.status)}</p>}
+      {rental.vehicle?.repairRequired && <p className="red-text">Kendaraan perlu diperbaiki sebelum tersedia kembali.</p>}
     </article>)}
     {finance && <FinanceModal {...finance} onClose={() => setFinance(null)} onRefresh={onRefresh} onNotify={onNotify} />}
     {detail && <RentalDetailDrawer rental={detail} onClose={() => setDetail(null)} />}
@@ -522,7 +625,7 @@ function FinanceActionModal({ kind, target, onClose, onRefresh, onNotify }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   busyRef.current = busy;
-  const title = { REFUND_PAID:'Catat pembayaran refund deposit', CANCEL: 'Batalkan reservasi', DISPUTE: 'Ajukan sengketa denda', RESOLVE: 'Putuskan sengketa', PAY_FINE: 'Pelunasan selisih denda', REFUND: 'Konfirmasi refund dan penutupan' }[kind];
+  const title = { REFUND_PAID:'Catat pembayaran pengembalian deposit', CANCEL: 'Batalkan reservasi', DISPUTE: 'Ajukan sengketa denda', RESOLVE: 'Putuskan sengketa', PAY_FINE: 'Pelunasan selisih denda', REFUND: 'Konfirmasi pengembalian dana dan penutupan' }[kind];
   const submit = async (event) => {
     event.preventDefault(); setBusy(true); setError('');
     const endpoint = { REFUND_PAID:`/rentals/${target.id}/refund/paid`, CANCEL: `/reservations/${target.id}/cancel`, DISPUTE: `/fines/${target.id}/disputes`, RESOLVE: `/disputes/${target.id}/resolve`, PAY_FINE: `/rentals/${target.id}/fine-payments/simulate`, REFUND: `/rentals/${target.id}/refund/confirm` }[kind];
@@ -535,11 +638,11 @@ function FinanceActionModal({ kind, target, onClose, onRefresh, onNotify }) {
   return <div className="modal-backdrop"><section ref={dialogRef} tabIndex={-1} className="modal-card" role="dialog" aria-modal="true" aria-labelledby="finance-title" aria-busy={busy}><div className="drawer-header"><h3 id="finance-title">{title}</h3><button type="button" aria-label="Tutup" className="close-button" disabled={busy} onClick={onClose}>×</button></div>
     {error && <div className="notice danger" role="alert">{error}</div>}
     <form className="stack-form" onSubmit={submit}>
-      {kind === 'CANCEL' && <p>Hanya sebelum handover. Pembayaran internal yang sudah lunas membuat permintaan refund penuh; admin mencatat pengembaliannya di menu Transaksi. Belum dibayar: tidak ada refund.</p>}
-      {kind === 'RESOLVE' && <><p>Alasan customer: {target.reason}. Denda awal {formatCurrency(target.fineAmount)}. Keputusan final dicatat bersama akun admin dan waktu keputusan.</p><label className="field"><span>Keputusan</span><select value={decision} disabled={busy} onChange={(e) => setDecision(e.target.value)}><option value="REJECTED">Tolak sengketa — pertahankan denda</option><option value="ACCEPTED">Terima sengketa — hapus denda</option><option value="ADJUSTED">Sesuaikan nominal denda</option></select></label>{decision === 'ADJUSTED' && <label className="field"><span>Denda akhir (Rp)</span><input type="number" min="0" max={target.fineAmount} step="1" value={amount} required disabled={busy} onChange={(e) => setAmount(e.target.value)} /></label>}<small>Penghapusan denda tidak menghapus kebutuhan perbaikan kendaraan.</small></>}
-      {['CANCEL','DISPUTE','RESOLVE','REFUND_PAID'].includes(kind) && <label className="field"><span>{kind==='REFUND_PAID'?'Referensi pembayaran refund':kind === 'RESOLVE' ? 'Alasan keputusan admin' : 'Alasan'}</span><textarea required maxLength={2000} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} /></label>}
-      {kind === 'PAY_FINE' && <><p>Total denda {formatCurrency(target.settlement?.fineTotal)}, setelah deposit: bayar {formatCurrency(target.settlement?.balanceDue)} melalui simulator. Tidak ada uang nyata ditransfer.</p><label><input type="checkbox" required disabled={busy} /> Saya menyetujui denda final. Setelah dilunasi, denda ini tidak dapat disengketakan kembali.</label></>}
-      {kind === 'REFUND' && <p>Refund deposit {formatCurrency(target.settlement?.refundAmount)} akan disetujui untuk pencatatan refund. Jika nominal refund lebih dari nol, rental menunggu pencatatan pembayaran refund sebelum ditutup. Kendaraan rusak tetap MAINTENANCE sampai REPAIR selesai.</p>}
+       {kind === 'CANCEL' && <p>Hanya dapat dilakukan sebelum serah terima. Pembayaran internal yang sudah lunas membuat permintaan pengembalian dana penuh; pengelola mencatat pengembaliannya di menu Transaksi. Jika belum dibayar, tidak ada pengembalian dana.</p>}
+       {kind === 'RESOLVE' && <><p>Alasan pelanggan: {target.reason}. Denda awal {formatCurrency(target.fineAmount)}. Keputusan final dicatat bersama akun pengelola dan waktu keputusan.</p><label className="field"><span>Keputusan</span><select value={decision} disabled={busy} onChange={(e) => setDecision(e.target.value)}><option value="REJECTED">Tolak sengketa — pertahankan denda</option><option value="ACCEPTED">Terima sengketa — hapus denda</option><option value="ADJUSTED">Sesuaikan nominal denda</option></select></label>{decision === 'ADJUSTED' && <label className="field"><span>Denda akhir (Rp)</span><input type="number" min="0" max={target.fineAmount} step="1" value={amount} required disabled={busy} onChange={(e) => setAmount(e.target.value)} /></label>}<small>Penghapusan denda tidak menghapus kebutuhan perbaikan kendaraan.</small></>}
+       {['CANCEL','DISPUTE','RESOLVE','REFUND_PAID'].includes(kind) && <label className="field"><span>{kind==='REFUND_PAID'?'Referensi pembayaran pengembalian dana':kind === 'RESOLVE' ? 'Alasan keputusan pengelola' : 'Alasan'}</span><textarea required maxLength={2000} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} /></label>}
+       {kind === 'PAY_FINE' && <><p>Total denda {formatCurrency(target.settlement?.fineTotal)}, setelah deposit: bayar {formatCurrency(target.settlement?.balanceDue)} melalui simulasi pembayaran. Tidak ada uang nyata yang ditransfer.</p><label><input type="checkbox" required disabled={busy} /> Saya menyetujui denda final. Setelah dilunasi, denda ini tidak dapat disengketakan kembali.</label></>}
+       {kind === 'REFUND' && <p>Pengembalian deposit {formatCurrency(target.settlement?.refundAmount)} akan disetujui untuk dicatat. Jika nominalnya lebih dari nol, rental menunggu pencatatan pembayaran pengembalian dana sebelum ditutup. Kendaraan rusak tetap berstatus perawatan sampai perbaikan selesai.</p>}
       <div className="modal-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Kembali</button><button className="primary-button" disabled={busy}>{busy ? 'Memproses...' : title}</button></div>
     </form>
   </section></div>;
@@ -547,44 +650,107 @@ function FinanceActionModal({ kind, target, onClose, onRefresh, onNotify }) {
 
 function TrackingPage({ tracking, onRefresh, onNotify }) {
   const markers = tracking.filter((item) => item.latestLocation).map((item) => ({ latitude: item.latestLocation.latitude, longitude: item.latestLocation.longitude, label: item.vehicle.name, detail: `${item.customer?.name || ''} · ${formatDateTime(item.latestLocation.recordedAt)}` }));
-  return <div className="page-stack"><div className="section-split"><SectionIntro eyebrow="LIVE TELEMETRY" title="Tracking kendaraan" text="Lokasi terakhir berasal dari GPS simulator dan tersimpan sebagai histori." /><button className="secondary-button" onClick={onRefresh}>↻ Refresh lokasi</button></div><div className="tracking-layout"><div className="map-wrap tall"><MapPanel locations={markers} /><div className="map-floating"><span className="pulse-dot" /> Auto-refresh 10 detik</div></div><div className="tracking-list"><div className="section-label">ACTIVE RENTALS</div>{tracking.length === 0 ? <EmptyState title="Belum ada kendaraan aktif" text="Lokasi akan muncul setelah handover." /> : tracking.map((item) => <div className="tracking-item" key={item.rentalId}><span className="live-indicator" /><div><strong>{item.vehicle.name}</strong><span>{item.customer?.name}</span><small>{item.latestLocation ? `${item.latestLocation.latitude.toFixed(4)}, ${item.latestLocation.longitude.toFixed(4)}` : 'Menunggu telemetry'}</small></div><span className="tracking-time">{item.latestLocation ? formatDateTime(item.latestLocation.recordedAt) : '-'}</span></div>)}</div></div></div>;
+  return <div className="page-stack tracking-page"><div className="section-split"><SectionIntro eyebrow="PELACAKAN LANGSUNG" title="Pelacakan kendaraan" text="Lokasi terakhir berasal dari GPS simulasi dan tersimpan sebagai riwayat." /><button className="secondary-button" onClick={onRefresh}>↻ Muat ulang lokasi</button></div><div className="tracking-layout"><div className="map-wrap tall"><MapPanel locations={markers} /><div className="map-floating"><span className="pulse-dot" /> Diperbarui otomatis setiap 10 detik</div></div><div className="tracking-list"><div className="section-label">RENTAL AKTIF</div>{tracking.length === 0 ? <EmptyState title="Belum ada kendaraan aktif" text="Lokasi akan muncul setelah serah terima." /> : tracking.map((item) => <div className="tracking-item" key={item.rentalId}><span className="live-indicator" /><div><strong>{item.vehicle.name}</strong><span>{item.customer?.name}</span><small>{item.latestLocation ? `${item.latestLocation.latitude.toFixed(4)}, ${item.latestLocation.longitude.toFixed(4)}` : 'Menunggu lokasi GPS'}</small></div><span className="tracking-time">{item.latestLocation ? formatDateTime(item.latestLocation.recordedAt) : '-'}</span></div>)}</div></div></div>;
 }
 
-function OverviewPage({ actor, summary, reservations, rentals }) {
-  const cards = actor.role === 'CENTRAL_ADMIN' ? [['companies', 'Perusahaan rental', '◫'], ['branches', 'Cabang aktif', '⌖'], ['verifiedCustomers', 'Customer verified', '◎'], ['activeRentals', 'Rental aktif', '◉']] : [['availableVehicles', 'Kendaraan tersedia', '▣'], ['pendingReservations', 'Reservasi pending', '▤'], ['activeRentals', 'Rental aktif', '◉'], ['maintenanceVehicles', 'Perlu perhatian', '✦']];
-  return <div className="page-stack"><section className="welcome-card"><div><span className="mini-kicker">OPERATIONS SNAPSHOT</span><h2>Selamat datang, {actor.name?.split(' ')[0]}.</h2><p>Monitor alur rental tanpa kehilangan detail penting di lapangan.</p></div><div className="welcome-orb">TR</div></section><div className="metric-grid">{cards.map(([key, label, icon]) => <div className="metric-card" key={key}><span className="metric-icon">{icon}</span><small>{label}</small><strong>{summary?.[key] ?? 0}</strong><span className="metric-note">live dari workspace</span></div>)}</div><div className="two-column"><div className="panel"><div className="panel-heading"><div><span className="section-label">RECENT RESERVATIONS</span><h3>Aktivitas terbaru</h3></div><span className="soft-chip">{reservations.length} total</span></div>{reservations.slice(0, 4).map((reservation) => <ReservationMini key={reservation.id} reservation={reservation} />)}{reservations.length === 0 && <EmptyState title="Belum ada aktivitas" text="Data akan muncul saat customer mulai booking." />}</div><div className="panel accent-panel"><div className="panel-heading"><div><span className="section-label">RENTAL FLOW</span><h3>Alur kerja TransRent</h3></div></div><FlowStep number="01" title="Search & checkout" text="Customer menemukan kendaraan feasible." done={false} /><FlowStep number="02" title="Handover & inspeksi" text="Staff menyimpan foto dan tanda tangan." done={false} /><FlowStep number="03" title="Tracking & return" text="Lokasi dan kondisi tercatat sampai selesai." done={false} /></div></div></div>;
+function CentralOverview({ data, onNavigate }) {
+  const { companies, customers, agreements, loadErrors = [] } = data;
+  const value = (source, count) => loadErrors.some(error => error.startsWith(`${source}:`)) ? '—' : count;
+  const waitingCustomers = customers.filter(customer => customer.verificationStatus === 'PENDING').length;
+  const waitingAgreements = agreements.filter(agreement => agreement.workflowStage === 'WAITING_REVIEW').length;
+  const cards = [
+    ['Perusahaan rental', value('companies', companies.length), '◫'],
+    ['Pelanggan menunggu verifikasi', value('customers', waitingCustomers), '◎'],
+    ['Pelanggan terverifikasi', value('customers', customers.filter(customer => customer.verificationStatus === 'VERIFIED').length), '✓'],
+    ['MoU aktif', value('agreements', agreements.filter(agreement => agreement.status === 'ACTIVE').length), '⌁']
+  ];
+  return <div className="page-stack">
+    <section className="welcome-card"><div><span className="mini-kicker">PENGELOLAAN SISTEM</span><h2>Ringkasan Admin Pusat</h2><p>Kelola verifikasi pelanggan, perusahaan rental, dan kerja sama MoU.</p></div><div className="welcome-orb">TR</div></section>
+    <div className="metric-grid">{cards.map(([label, count, icon]) => <div className="metric-card" key={label}><span className="metric-icon">{icon}</span><small>{label}</small><strong>{count}</strong><span className="metric-note">data terbaru</span></div>)}</div>
+    <div className="panel"><div className="panel-heading"><div><span className="section-label">TINDAK LANJUT</span><h3>Yang perlu diperiksa</h3></div></div>
+      <div className="document-row"><span className="document-icon">◎</span><div><strong>Verifikasi pelanggan</strong><small>{value('customers', waitingCustomers)} pelanggan menunggu verifikasi</small></div><button type="button" className="small-button" onClick={() => onNavigate('CUSTOMERS')}>Lihat pelanggan</button></div>
+      <div className="document-row"><span className="document-icon">⌁</span><div><strong>Dokumen MoU</strong><small>{value('agreements', waitingAgreements)} MoU menunggu pemeriksaan</small></div><button type="button" className="small-button" onClick={() => onNavigate('AGREEMENTS')}>Lihat MoU</button></div>
+    </div>
+  </div>;
+}
+
+function OverviewPage({ actor, summary, reservations }) {
+  const cards = [['availableVehicles', 'Kendaraan tersedia', '▣'], ['pendingReservations', 'Reservasi menunggu', '▤'], ['activeRentals', 'Rental aktif', '◉'], ['maintenanceVehicles', 'Perlu perhatian', '✦']];
+  return <div className="page-stack">
+    <section className="welcome-card"><div><span className="mini-kicker">RINGKASAN OPERASIONAL</span><h2>Selamat datang, {actor.name?.split(' ')[0]}.</h2><p>Pantau kegiatan rental dan reservasi terbaru.</p></div><div className="welcome-orb">TR</div></section>
+    <div className="metric-grid">{cards.map(([key, label, icon]) => <div className="metric-card" key={key}><span className="metric-icon">{icon}</span><small>{label}</small><strong>{summary?.[key] ?? 0}</strong><span className="metric-note">data terbaru</span></div>)}</div>
+    <div className="panel"><div className="panel-heading"><div><span className="section-label">RESERVASI TERBARU</span><h3>Aktivitas terbaru</h3></div><span className="soft-chip">{reservations.length} total</span></div>{reservations.slice(0, 4).map((reservation) => <ReservationMini key={reservation.id} reservation={reservation} />)}{reservations.length === 0 && <EmptyState title="Belum ada aktivitas" text="Data akan muncul saat pelanggan mulai memesan." />}</div>
+  </div>;
 }
 
 function ProfilePage({ actor }) {
   const isVerified = actor.verificationStatus === 'VERIFIED';
   const documentStatus = isVerified ? 'VERIFIED' : actor.verificationStatus;
-  const documentLabel = (document) => document || (isVerified ? 'Diverifikasi oleh Admin Pusat' : 'Belum di-upload');
-  return <div className="page-stack"><SectionIntro eyebrow="ACCOUNT" title="Profil customer" text="Data identitas digunakan untuk proses verifikasi dan reservasi." /><div className="profile-layout"><div className="profile-card"><div className="profile-avatar">{actor.name?.slice(0, 1).toUpperCase()}</div><h3>{actor.name}</h3><span>{actor.email}</span><StatusBadge value={actor.verificationStatus} /><div className="profile-divider" /><div className="profile-detail"><small>Nomor telepon</small><strong>{actor.phone || '-'}</strong></div><div className="profile-detail"><small>Alamat</small><strong>{actor.address || '-'}</strong></div></div><div className="panel"><div className="panel-heading"><div><span className="section-label">VERIFICATION</span><h3>Status dokumen</h3></div><StatusBadge value={actor.verificationStatus} /></div><p className="panel-copy">Foto KTP/SIM masih placeholder dan belum diverifikasi keasliannya. Persetujuan admin saat ini hanya mengaktifkan akun secara administratif.</p><div className="document-row"><span className="document-icon">▤</span><div><strong>KTP</strong><small>{documentLabel(actor.ktpDocument)}</small></div><StatusBadge value={documentStatus} /></div><div className="document-row"><span className="document-icon">▤</span><div><strong>SIM</strong><small>{documentLabel(actor.simDocument)}</small></div><StatusBadge value={documentStatus} /></div></div></div></div>;
+  const documentLabel = (document) => document || (isVerified ? 'Diverifikasi oleh Admin Pusat' : 'Belum diunggah');
+  const isCustomer = actor.role === 'CUSTOMER';
+  return <div className="page-stack"><SectionIntro eyebrow="AKUN" title={isCustomer ? 'Profil pelanggan' : 'Profil akun'} text={isCustomer ? 'Data identitas digunakan untuk proses verifikasi dan reservasi.' : 'Informasi akun dan akses ruang kerja TransRent.'} /><div className="profile-layout"><div className="profile-card"><div className="profile-avatar">{actor.name?.slice(0, 1).toUpperCase()}</div><h3>{actor.name}</h3><span>{actor.email}</span><StatusBadge value={actor.verificationStatus} /><div className="profile-divider" /><div className="profile-detail"><small>Peran</small><strong>{roleLabels[actor.role]}</strong></div><div className="profile-detail"><small>Nomor telepon</small><strong>{actor.phone || '-'}</strong></div><div className="profile-detail"><small>Alamat</small><strong>{actor.address || '-'}</strong></div></div>{isCustomer ? <div className="panel"><div className="panel-heading"><div><span className="section-label">VERIFIKASI</span><h3>Status dokumen</h3></div><StatusBadge value={actor.verificationStatus} /></div><p className="panel-copy">Foto KTP/SIM masih berupa contoh dan belum diperiksa keasliannya. Persetujuan admin saat ini hanya mengaktifkan akun secara administratif.</p><div className="document-row"><span className="document-icon">▤</span><div><strong>KTP</strong><small>{documentLabel(actor.ktpDocument)}</small></div><StatusBadge value={documentStatus} /></div><div className="document-row"><span className="document-icon">▤</span><div><strong>SIM</strong><small>{documentLabel(actor.simDocument)}</small></div><StatusBadge value={documentStatus} /></div></div> : <div className="panel"><div className="panel-heading"><div><span className="section-label">AKSES RUANG KERJA</span><h3>Status akses akun</h3></div><StatusBadge value="VERIFIED" label="Aktif" /></div><p className="panel-copy">Akun ini terhubung ke ruang kerja {roleLabels[actor.role]}. Hak akses ditentukan oleh peran dan, jika berlaku, perusahaan rental yang terhubung.</p><div className="document-row"><span className="document-icon">◎</span><div><strong>Peran akun</strong><small>{roleLabels[actor.role]}</small></div><StatusBadge value="VERIFIED" label="Aktif" /></div></div>}</div></div>;
 }
 
 function CentralCustomers({ customers, runAction }) {
   const [detail, setDetail] = useState(null);
-  return <div className="page-stack"><SectionIntro eyebrow="CENTRAL VERIFICATION" title="Review customer" text="Persetujuan administratif akun customer. Foto KTP/SIM masih placeholder; belum ada verifikasi keaslian dokumen." /><div className="list-stack">{customers.map((customer) => <div className="data-row detail-row" key={customer.id} onClick={(event) => { if (!hasInteractiveTarget(event)) setDetail(customer); }} onKeyDown={(event) => openDetailWithKeyboard(event, () => setDetail(customer))} role="button" tabIndex="0"><div className="row-main"><div className="avatar">{customer.name?.slice(0, 1)}</div><div><strong>{customer.name}</strong><span>{customer.email} · {customer.phone || '-'}</span><small>KTP: {customer.ktpNumber || '-'} · SIM: {customer.simNumber || '-'}</small></div></div><div className="row-side"><StatusBadge value={customer.verificationStatus} /><button type="button" className="small-button detail-button" onClick={() => setDetail(customer)}>Lihat detail</button>{customer.verificationStatus !== 'VERIFIED' && <button type="button" className="small-button primary" onClick={() => runAction(() => api(`/admin/customers/${customer.id}/verification`, { method: 'PATCH', body: JSON.stringify({ status: 'VERIFIED' }) }), `${customer.name} berhasil diverifikasi.`)}>Verifikasi</button>}</div></div>)}{customers.length === 0 && <EmptyState title="Tidak ada customer" text="Customer baru akan muncul di sini." />}</div>{detail && <CustomerDetailDrawer customer={detail} onClose={() => setDetail(null)} />}</div>;
+  const [category, setCategory] = useState('ALL');
+  const [query, setQuery] = useState('');
+  const search = query.trim().toLocaleLowerCase('id-ID');
+  const searched = customers.filter(customer => [customer.name, customer.email, customer.phone].some(value => String(value || '').toLocaleLowerCase('id-ID').includes(search)));
+  const options = [{key:'ALL',label:'Semua'}, {key:'PENDING',label:'Menunggu verifikasi'}, {key:'VERIFIED',label:'Terverifikasi'}, {key:'REJECTED',label:'Ditolak'}].map(item => ({...item, count:item.key === 'ALL' ? searched.length : searched.filter(customer => customer.verificationStatus === item.key).length}));
+  const visible = category === 'ALL' ? searched : searched.filter(customer => customer.verificationStatus === category);
+  return <div className="page-stack">
+    <SectionIntro eyebrow="VERIFIKASI PUSAT" title="Periksa pelanggan" text="Kelola persetujuan akun pelanggan. Foto KTP/SIM masih berupa contoh dan belum diperiksa keasliannya." />
+    <AdminSearch label="Cari pelanggan" placeholder="Cari nama, email, atau nomor telepon" value={query} onChange={setQuery} count={visible.length} noun="pelanggan" />
+    <AdminCategories label="Filter status verifikasi pelanggan" options={options} selected={category} onChange={setCategory} />
+    <div className="list-stack">{visible.map(customer => <div className="data-row detail-row" key={customer.id} onClick={event => {if (!hasInteractiveTarget(event)) setDetail(customer);}} onKeyDown={event => openDetailWithKeyboard(event, () => setDetail(customer))} role="button" tabIndex="0"><div className="row-main"><div className="avatar">{customer.name?.slice(0, 1)}</div><div><strong>{customer.name}</strong><span>{customer.email} · {customer.phone || '-'}</span><small>KTP: {customer.ktpNumber || '-'} · SIM: {customer.simNumber || '-'}</small></div></div><div className="row-side"><StatusBadge value={customer.verificationStatus} /><button type="button" className="small-button detail-button" onClick={() => setDetail(customer)}>Lihat detail</button>{customer.verificationStatus !== 'VERIFIED' && <button type="button" className="small-button primary" onClick={() => runAction(() => api(`/admin/customers/${customer.id}/verification`, {method:'PATCH',body:JSON.stringify({status:'VERIFIED'})}), `${customer.name} berhasil diverifikasi.`)}>Verifikasi</button>}</div></div>)}
+      {visible.length === 0 && <EmptyState title={customers.length ? 'Pelanggan tidak ditemukan' : 'Belum ada pelanggan'} text={customers.length ? 'Coba ubah pencarian atau pilih status lain.' : 'Pelanggan baru akan muncul di sini.'} />}
+    </div>{detail && <CustomerDetailDrawer customer={detail} onClose={() => setDetail(null)} />}
+  </div>;
 }
+
 
 function CompaniesPage({ companies, onRefresh, onNotify, runAction }) {
   const [detail, setDetail] = useState(null);
-  const updateStatus = (company, status) => runAction(
-    () => api(`/admin/companies/${company.id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
-    `${company.name} diperbarui menjadi ${status === 'ACTIVE' ? 'Aktif' : status === 'SUSPENDED' ? 'Suspended' : 'Pending'}.`
-  );
-  return <div className="page-stack"><div className="section-split"><SectionIntro eyebrow="PLATFORM DIRECTORY" title="Perusahaan rental" text="Kelola perusahaan rental, status operasional, dan hubungan Admin Rental." /><button type="button" className="primary-button" onClick={() => setDetail({ create: true })}>+ Tambah perusahaan</button></div><div className="company-grid">{companies.map((company) => <article className="company-card detail-card" key={company.id} onClick={() => setDetail(company)} onKeyDown={(event) => openDetailWithKeyboard(event, () => setDetail(company))} role="button" tabIndex="0"><div className="company-symbol">{company.name.slice(0, 1)}</div><div><span className={`status-dot ${company.status === 'ACTIVE' ? 'active' : ''}`} /> {company.status}</div><h3>{company.name}</h3><p>{company.description || 'Belum ada deskripsi perusahaan.'}</p><div className="company-meta"><span>{company.branches.length} cabang</span><span>Radius {company.deliveryRadiusKm} km</span></div><div className="branch-list"><span className={company.gpsAgreementStatus === 'ACTIVE' && company.gpsTrackingAllowed ? 'green-text' : 'red-text'}>⌁ MoU GPS {company.gpsAgreementStatus === 'ACTIVE' && company.gpsTrackingAllowed ? 'aktif' : company.gpsAgreementStatus ? humanStatus(company.gpsAgreementStatus) : 'belum ada'}</span>{company.branches.map((branch) => <span key={branch.id}>⌖ {branch.name}</span>)}</div><div className="company-card-actions"><button type="button" className="small-button detail-card-action" onClick={(event) => { event.stopPropagation(); setDetail(company); }}>Lihat detail</button><select aria-label={`Status ${company.name}`} value={company.status} onClick={(event) => event.stopPropagation()} onChange={(event) => { event.stopPropagation(); updateStatus(company, event.target.value); }}><option value="PENDING">Pending</option><option value="ACTIVE">Aktif</option><option value="SUSPENDED">Suspended</option></select></div></article>)}{companies.length === 0 && <EmptyState title="Belum ada perusahaan rental" text="Tambahkan perusahaan rental pertama dari tombol di atas." />}</div>{detail?.create && <CompanyOnboardingModal onClose={() => setDetail(null)} onRefresh={onRefresh} onNotify={onNotify} />}{detail && !detail.create && <CompanyDetailDrawer company={detail} onClose={() => setDetail(null)} />}</div>;
+  const [category, setCategory] = useState('ALL');
+  const [query, setQuery] = useState('');
+  const search = query.trim().toLocaleLowerCase('id-ID');
+  const searched = companies.filter(company => [company.name, company.legalName].some(value => String(value || '').toLocaleLowerCase('id-ID').includes(search)));
+  const options = [{key:'ALL',label:'Semua'}, {key:'ACTIVE',label:'Aktif'}, {key:'PENDING',label:'Menunggu persetujuan'}, {key:'SUSPENDED',label:'Ditangguhkan'}].map(item => ({...item, count:item.key === 'ALL' ? searched.length : searched.filter(company => company.status === item.key).length}));
+  const visible = category === 'ALL' ? searched : searched.filter(company => company.status === category);
+  const updateStatus = (company, status) => runAction(() => api(`/admin/companies/${company.id}`, {method:'PATCH',body:JSON.stringify({status})}), `${company.name} diperbarui menjadi ${status === 'ACTIVE' ? 'Aktif' : status === 'SUSPENDED' ? 'Ditangguhkan' : 'Menunggu persetujuan'}.`);
+  return <div className="page-stack">
+    <div className="section-split"><SectionIntro eyebrow="DAFTAR PERUSAHAAN" title="Perusahaan rental" text="Kelola perusahaan rental, status operasional, dan hubungan dengan pengelola rental." /><button type="button" className="primary-button" onClick={() => setDetail({create:true})}>+ Tambah perusahaan</button></div>
+    <AdminSearch label="Cari perusahaan" placeholder="Cari nama perusahaan" value={query} onChange={setQuery} count={visible.length} noun="perusahaan" />
+    <AdminCategories label="Filter status perusahaan" options={options} selected={category} onChange={setCategory} />
+    <div className="company-grid">{visible.map(company => <article className="company-card detail-card" key={company.id} onClick={() => setDetail(company)} onKeyDown={event => openDetailWithKeyboard(event, () => setDetail(company))} role="button" tabIndex="0"><div className="company-symbol">{company.name.slice(0, 1)}</div><div><span className={`status-dot ${company.status === 'ACTIVE' ? 'active' : ''}`} /> {company.status === 'ACTIVE' ? 'Aktif' : company.status === 'PENDING' ? 'Menunggu persetujuan' : company.status === 'SUSPENDED' ? 'Ditangguhkan' : humanStatus(company.status)}</div><h3>{company.name}</h3><p>{company.description || 'Belum ada deskripsi perusahaan.'}</p><div className="company-meta"><span>{company.branches.length} cabang</span><span>Radius antar {company.deliveryRadiusKm} km</span></div><div className="branch-list"><span className={company.gpsAgreementStatus === 'ACTIVE' && company.gpsTrackingAllowed ? 'green-text' : 'red-text'}>⌁ MoU GPS {company.gpsAgreementStatus === 'ACTIVE' && company.gpsTrackingAllowed ? 'aktif' : company.gpsAgreementStatus ? humanAgreementStatus(company.gpsAgreementStatus) : 'belum ada'}</span>{company.branches.slice(0, 2).map(branch => <span key={branch.id}>⌖ {branch.name}</span>)}{company.branches.length > 2 && <span>+ {company.branches.length - 2} cabang lainnya di detail</span>}</div><div className="company-card-actions"><button type="button" className="small-button detail-card-action" onClick={event => {event.stopPropagation();setDetail(company);}}>Lihat detail</button><select aria-label={`Status ${company.name}`} value={company.status} onClick={event => event.stopPropagation()} onChange={event => {event.stopPropagation();updateStatus(company,event.target.value);}}><option value="PENDING">Menunggu persetujuan</option><option value="ACTIVE">Aktif</option><option value="SUSPENDED">Ditangguhkan</option></select></div></article>)}</div>
+    {visible.length === 0 && <EmptyState title={companies.length ? 'Perusahaan tidak ditemukan' : 'Belum ada perusahaan rental'} text={companies.length ? 'Coba ubah pencarian atau pilih status lain.' : 'Tambahkan perusahaan rental pertama dari tombol di atas.'} />}
+    {detail?.create && <CompanyOnboardingModal onClose={() => setDetail(null)} onRefresh={onRefresh} onNotify={onNotify} />}{detail && !detail.create && <CompanyDetailDrawer company={detail} onClose={() => setDetail(null)} />}
+  </div>;
 }
 
 
+const mouCategory = (agreement) => agreement.status === 'ACTIVE' ? 'ACTIVE' : (['DRAFT','PENDING'].includes(agreement.status) && ['WAITING_OWNER','WAITING_REVIEW','REVISION_REQUIRED'].includes(agreement.workflowStage) ? 'REQUEST' : 'HISTORY');
+const mouStageLabel = (agreement) => {
+  if (agreement.status === 'EXPIRED' && agreement.workflowStage === 'ACTIVE') return 'Masa berlaku berakhir';
+  return ({ ACTIVE: 'Aktif', EXPIRED: 'Kedaluwarsa', REVOKED: 'Dicabut', ARCHIVED: 'Diarsipkan' })[agreement.workflowStage] || humanStatus(agreement.workflowStage);
+};
+const mouReason = (reason) => {
+  if (!reason) return '';
+  const match = /^Superseded by approved renewal\s+(.+)$/i.exec(reason);
+  return match ? `Digantikan oleh perpanjangan ${match[1]}` : reason;
+};
+
 function OwnerMouPage({ actor, agreements, loadError, onRefresh, onNotify }) {
   const [online, setOnline] = useState(null);
-  const pending = agreements.filter((a) => ['WAITING_OWNER','WAITING_REVIEW','REVISION_REQUIRED'].includes(a.workflowStage));
+  const [section, setSection] = useState('ACTIVE');
+  const [step, setStep] = useState('ONLINE');
+  const pending = agreements.filter((a) => mouCategory(a) === 'REQUEST');
+  const active = agreements.filter((a) => mouCategory(a) === 'ACTIVE');
+  const history = agreements.filter((a) => mouCategory(a) === 'HISTORY');
   const [selected, setSelected] = useState('');
   const selectedAgreement = pending.find((a) => a.id === selected);
-  useEffect(() => {
-    if (!pending.some((a) => a.id === selected)) setSelected(pending[0]?.id || '');
-  }, [agreements, selected]);
+  useEffect(() => { if (!pending.some((a) => a.id === selected)) setSelected(pending[0]?.id || ''); }, [agreements, selected]);
   const [file, setFile] = useState(null);
   const [stampType, setStampType] = useState('PHYSICAL');
   const [signedAt, setSignedAt] = useState(todayString());
@@ -597,45 +763,68 @@ function OwnerMouPage({ actor, agreements, loadError, onRefresh, onNotify }) {
     try {
       if (!file || file.size > 8 * 1024 * 1024) throw new Error('Pilih PDF final maksimal 8 MB.');
       await api(`/rental/gps-agreements/${selected}/document`, { method: 'POST', body: JSON.stringify({ documentDataUrl: await fileToDataUrl(file), stampType, signedAt, expiresAt, bothPartiesSigned: signed }) });
-      setFile(null); setSigned(false); onNotify('success', 'MoU diunggah dan menunggu review Admin Pusat.'); await onRefresh();
+      setFile(null); setSigned(false); onNotify('success', 'MoU diunggah dan menunggu pemeriksaan Admin Pusat.'); await onRefresh();
     } catch (error) { onNotify('danger', error.message); }
     finally { setBusy(false); }
   };
-  return <div className="page-stack"><SectionIntro eyebrow="MOU LAYANAN" title="Permintaan MoU dari Admin Pusat" text="Tanggapi permintaan kerja sama: isi persetujuan online untuk membuat draf, atau unggah PDF final yang ditandatangani untuk direview Admin Pusat." />
-    {loadError && <div className="notice danger" role="alert">Daftar MoU gagal dimuat: {loadError}. <button type="button" className="secondary-button" onClick={onRefresh}>Muat ulang</button></div>}
-    {!loadError && !pending.length && <div className="notice">Belum ada MoU DRAFT/PENDING. Minta Admin Pusat membuat MoU untuk perusahaan ini melalui menu Manajemen MoU. Template tetap dapat diunduh.</div>}
-    <label>MoU untuk diproses<select required value={selected} onChange={(event) => setSelected(event.target.value)}><option value="">Pilih MoU pending dari Admin Pusat</option>{pending.map((a) => <option key={a.id} value={a.id}>{a.agreementNumber} · {a.workflowStage}</option>)}</select></label><div className="action-grid"><article className="task-card"><strong>Online - draf MoU</strong><p>Baca dan centang ketentuan. Data perusahaan, persetujuan akun dan ruang meterai ditempatkan otomatis pada PDF; tidak perlu cetak atau upload ulang.</p><button type="button" className="primary-button" disabled={!selectedAgreement || !!selectedAgreement.onlineSimulation} onClick={() => setOnline(selectedAgreement)}>Buka persetujuan online</button><small>{selectedAgreement?.onlineSimulation ? "Draf sudah dibuat; gunakan tombol Download draf online pada daftar di bawah." : "Pilih MoU DRAFT/PENDING untuk membuat draf. Draf tersimpan terpisah dari MoU final."}</small></article>{['fisik', 'digital'].map((type) => <article className="task-card" key={type}><strong>Template {type === 'fisik' ? 'meterai tempel' : 'e-Meterai'}</strong><p>{type === 'fisik' ? 'Cetak, tanda tangan basah, tempel meterai asli Rp10.000, lalu scan seluruh halaman. Simpan dokumen asli.' : 'Ekspor PDF yang sudah diisi, gunakan tanda tangan elektronik dan e-Meterai asli melalui penyedia resmi. Upload PDF final tanpa perubahan.'}</p>{['docx', 'pdf'].map((ext) => <button type="button" className="secondary-button" key={ext} onClick={() => download(`/mou/templates/mou-transrent-${type}.${ext}`, `mou-transrent-${type}.${ext}`)}>Download {ext.toUpperCase()}</button>)}</article>)}</div>
-    <div className="notice">Tahap: {selectedAgreement?.workflowStage||'Pilih permintaan'}{selectedAgreement?.revisionReason&&<p>Alasan revisi: {selectedAgreement.revisionReason}</p>}</div><h3>Upload MoU final yang ditandatangani di luar aplikasi</h3><form className="stack-form" onSubmit={submit}>
-      <label>Jenis meterai<select value={stampType} onChange={(event) => setStampType(event.target.value)}><option value="PHYSICAL">Meterai tempel Rp10.000</option><option value="E_METERAI">e-Meterai Rp10.000</option></select></label>
-      <Field label="Tanggal ditandatangani" type="date" value={signedAt} onChange={setSignedAt} required /><Field label="Berlaku sampai" type="date" value={expiresAt} onChange={setExpiresAt} required />
-      <label>PDF final, maksimal 8 MB<input type="file" accept="application/pdf,.pdf" required onChange={(event) => setFile(event.target.files?.[0] || null)} /></label>
-      <label><input type="checkbox" checked={signed} required onChange={(event) => setSigned(event.target.checked)} /> Dokumen lengkap, ditandatangani kedua pihak dan dibubuhi meterai asli.</label><button className="primary-button" disabled={busy || !selectedAgreement || selectedAgreement.workflowStage==='WAITING_REVIEW'}>{busy ? 'Mengunggah...' : 'Upload untuk review'}</button>
-    </form><div className="list-stack">{agreements.map((a) => <article className="data-row" key={a.id}><strong>{a.agreementNumber}</strong>{a.notes && <small>Catatan Admin Pusat: {a.notes}</small>}<StatusBadge value={a.status} /><small>{a.workflowStage}{a.revisionReason&&` · ${a.revisionReason}`}</small>{a.onlineSimulation && <button type="button" className="small-button" onClick={() => download(`/gps-agreements/${a.id}/online-simulation/document`, "mou-online-draf.pdf")}>Download draf online</button>}{(a.documentVersions||[]).map(v=><button key={v.version} className="small-button" onClick={()=>download(`/gps-agreements/${a.id}/document?version=${v.version}`,`mou-versi-${v.version+1}.pdf`)}>Versi lama {v.version+1}</button>)}{a.documentPath && <button className="small-button" onClick={() => download(`/gps-agreements/${a.id}/document`, 'mou-final.pdf')}>Download PDF final</button>}</article>)}</div>{online && <OnlineMouModal agreement={online} actor={actor} onClose={() => setOnline(null)} onCompleted={async (downloadError) => { setOnline(null); onNotify(downloadError ? "danger" : "success", downloadError ? `Draf MoU tersimpan; download ulang dari daftar MoU. ${downloadError}` : "Draf MoU dibuat dan diunduh. MoU resmi tetap menunggu dokumen final."); await onRefresh(); }} />}</div>;
+  const cards = (items) => <div className="list-stack">{items.map((a) => <article className="panel" key={a.id}>
+    <div className="panel-heading"><div><span className="section-label">MOU GPS</span><h3>{a.agreementNumber || 'Nomor belum tersedia'}</h3></div><StatusBadge value={a.status} label={humanAgreementStatus(a.status)} /></div>
+    <div className="detail-grid"><DetailItem label="Tahap" value={mouStageLabel(a)} /><DetailItem label="Berlaku sampai" value={formatDate(a.expiresAt)} /><DetailItem label="Ditandatangani" value={formatDate(a.signedAt)} /><DetailItem label="Pelacakan GPS" value={a.gpsTrackingAllowed && a.status === 'ACTIVE' ? 'Diizinkan' : 'Tidak diizinkan'} /></div>
+    {a.notes && <p className="panel-copy">Catatan Admin Pusat: {a.notes}</p>}{a.revisionReason && <p className="panel-copy">{mouReason(a.revisionReason)}</p>}
+    <div className="inline-actions">{a.onlineSimulation && <button type="button" className="small-button" onClick={() => download(`/gps-agreements/${a.id}/online-simulation/document`, 'mou-online-draf.pdf')}>Unduh draf online</button>}{(a.documentVersions || []).map((v) => <button type="button" key={v.version} className="small-button" onClick={() => download(`/gps-agreements/${a.id}/document?version=${v.version}`, `mou-versi-${v.version + 1}.pdf`)}>Versi lama {v.version + 1}</button>)}{a.documentPath && <button type="button" className="small-button" onClick={() => download(`/gps-agreements/${a.id}/document`, 'mou-final.pdf')}>Unduh PDF final</button>}</div>
+  </article>)}</div>;
+  return <div className="page-stack">
+    <SectionIntro eyebrow="MOU LAYANAN" title="MoU layanan GPS" text="Lihat MoU yang berlaku, tanggapi permintaan, dan periksa riwayat kerja sama." />
+    {loadError && <div className="notice danger" role="alert">Daftar MoU gagal dimuat: {loadError}. <button type="button" className="small-button" onClick={onRefresh}>Muat ulang</button></div>}
+    <div className="category-tabs category-tabs--triple" role="tablist" aria-label="Kategori MoU layanan">{[{key:'ACTIVE',label:'MoU aktif',text:'Kerja sama yang berlaku',items:active,icon:'✓'},{key:'REQUEST',label:'Permintaan',text:'MoU yang sedang diproses',items:pending,icon:'▤'},{key:'HISTORY',label:'Riwayat',text:'MoU berakhir atau dicabut',items:history,icon:'◷'}].map((item)=><button type="button" role="tab" aria-selected={section===item.key} className={`category-tab ${section===item.key?'active':''}`} key={item.key} onClick={()=>setSection(item.key)}><span className="category-tab-icon">{item.icon}</span><span className="category-tab-copy"><strong>{item.label}</strong><small>{item.text}</small></span><b>{item.items.length}</b></button>)}</div>
+    {section === 'ACTIVE' && (active.length ? cards(active) : !loadError && <EmptyState title="Belum ada MoU yang aktif" text="MoU yang disetujui Admin Pusat akan tampil di sini." />)}
+    {section === 'HISTORY' && (history.length ? cards(history) : !loadError && <EmptyState title="Belum ada riwayat MoU" text="MoU yang berakhir atau dicabut akan tampil di sini." />)}
+    {section === 'REQUEST' && <div className="page-stack" style={{maxWidth:'none'}}>
+      {!loadError && !pending.length && <div className="notice">Belum ada permintaan yang perlu diproses. Admin Pusat dapat mengirim permintaan MoU baru.</div>}
+      {pending.length > 0 && <label className="field"><span>MoU untuk diproses</span><select value={selected} onChange={(event) => { setSelected(event.target.value); setFile(null); setSigned(false); }}><option value="">Pilih permintaan</option>{pending.map((a) => <option key={a.id} value={a.id}>{a.agreementNumber} · {mouStageLabel(a)}</option>)}</select></label>}
+      {selectedAgreement && <div className="notice"><strong>Tahap: {mouStageLabel(selectedAgreement)}</strong>{selectedAgreement.revisionReason && <p>Alasan perbaikan: {mouReason(selectedAgreement.revisionReason)}</p>}</div>}
+      <div className="category-filters" role="tablist" aria-label="Langkah permintaan MoU">{[{key:'ONLINE',label:'Persetujuan online'},{key:'TEMPLATES',label:'Templat dokumen'},{key:'UPLOAD',label:'Unggah MoU final'}].map((item)=><button type="button" role="tab" aria-selected={step===item.key} className={`category-filter ${step===item.key?'active':''}`} key={item.key} onClick={()=>{setStep(item.key);setFile(null);}}>{item.label}</button>)}</div>
+      {step === 'ONLINE' && <div className="panel"><div className="panel-heading"><div><span className="section-label">DRAF MOU</span><h3>Persetujuan online</h3></div></div><p className="panel-copy">Baca dan centang ketentuan untuk membuat draf. Draf ini tersimpan terpisah dari dokumen final yang ditandatangani.</p><button type="button" className="primary-button" disabled={!selectedAgreement || !!selectedAgreement.onlineSimulation || selectedAgreement.workflowStage === 'WAITING_REVIEW'} onClick={() => setOnline(selectedAgreement)}>Buka persetujuan online</button>{selectedAgreement?.onlineSimulation && <p className="helper-text">Draf sudah dibuat dan dapat diunduh pada daftar MoU.</p>}</div>}
+      {step === 'TEMPLATES' && <div className="two-column">{['fisik','digital'].map((type) => <article className="panel" key={type}><h3>Templat {type === 'fisik' ? 'meterai tempel' : 'e-Meterai'}</h3><p className="panel-copy">{type === 'fisik' ? 'Cetak, tanda tangani, tempel meterai asli, lalu pindai seluruh halaman.' : 'Gunakan tanda tangan elektronik dan e-Meterai melalui penyedia resmi.'}</p><div className="inline-actions">{['docx','pdf'].map((ext) => <button type="button" className="secondary-button" key={ext} onClick={() => download(`/mou/templates/mou-transrent-${type}.${ext}`, `mou-transrent-${type}.${ext}`)}>Unduh {ext.toUpperCase()}</button>)}</div></article>)}</div>}
+      {step === 'UPLOAD' && <div className="panel maintenance-form-panel"><h3>Unggah MoU final</h3><p className="panel-copy">Unggah PDF yang sudah ditandatangani kedua pihak untuk diperiksa Admin Pusat.</p><form className="stack-form" onSubmit={submit}>
+        <label className="field"><span>Jenis meterai</span><select value={stampType} onChange={(event) => setStampType(event.target.value)}><option value="PHYSICAL">Meterai tempel Rp10.000</option><option value="E_METERAI">e-Meterai Rp10.000</option></select></label>
+        <div className="form-grid two"><Field label="Tanggal ditandatangani" type="date" value={signedAt} onChange={setSignedAt} required /><Field label="Berlaku sampai" type="date" value={expiresAt} onChange={setExpiresAt} required /></div>
+        <label className="field"><span>PDF final, maksimal 8 MB</span><input type="file" accept="application/pdf,.pdf" required onChange={(event) => setFile(event.target.files?.[0] || null)} /></label>
+        <label><input type="checkbox" checked={signed} required onChange={(event) => setSigned(event.target.checked)} /> Dokumen lengkap, ditandatangani kedua pihak, dan dibubuhi meterai asli.</label><button className="primary-button" disabled={busy || !selectedAgreement || selectedAgreement.workflowStage === 'WAITING_REVIEW'}>{busy ? 'Mengunggah...' : 'Kirim untuk pemeriksaan'}</button>
+        {selectedAgreement?.workflowStage === 'WAITING_REVIEW' && <p className="helper-text">Dokumen sedang diperiksa Admin Pusat.</p>}
+      </form></div>}
+      {pending.length > 0 && cards(pending)}
+    </div>}
+    {online && <OnlineMouModal agreement={online} actor={actor} onClose={() => setOnline(null)} onCompleted={async (downloadError) => { setOnline(null); onNotify(downloadError ? 'danger' : 'success', downloadError ? `Draf MoU tersimpan; unduh ulang dari daftar MoU. ${downloadError}` : 'Draf MoU dibuat dan diunduh. MoU resmi tetap menunggu dokumen final.'); await onRefresh(); }} />}
+  </div>;
 }
 
-function GpsAgreementsPage({ agreements, companies, onRefresh, onNotify }) {
+function GpsAgreementsPage({ agreements, companies, onRefresh, onNotify, runAction }) {
   const [detail, setDetail] = useState(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [category, setCategory] = useState('ALL');
   const [review,setReview]=useState(null);const [reviewReason,setReviewReason]=useState('');
   const statusOptions = ['ACTIVE','EXPIRED','REVOKED'];
-  const activeCount = agreements.filter((agreement) => agreement.status === 'ACTIVE').length;
-  const pendingCount = agreements.filter((agreement) => ['DRAFT', 'PENDING'].includes(agreement.status)).length;
-  const attentionCount = agreements.filter((agreement) => ['EXPIRED', 'REVOKED'].includes(agreement.status)).length;
+  const activeCount = agreements.filter((agreement) => mouCategory(agreement) === 'ACTIVE').length;
+  const pendingCount = agreements.filter((agreement) => mouCategory(agreement) === 'REQUEST').length;
+  const attentionCount = agreements.filter((agreement) => mouCategory(agreement) === 'HISTORY').length;
+  const categories = [{key:'ALL',label:'Semua'},{key:'ACTIVE',label:'Aktif'},{key:'REQUEST',label:'Dalam proses'},{key:'HISTORY',label:'Riwayat'}];
+  const visibleAgreements = category === 'ALL' ? agreements : agreements.filter((item) => mouCategory(item) === category);
 
   const updateStatus = (agreement, status, gpsTrackingAllowed = status === 'ACTIVE') => {
-    if (status === 'ACTIVE' && !window.confirm('Saya sudah memeriksa PDF final yang diunggah, kewenangan dan tanda tangan kedua pihak, meterai asli, serta masa berlaku. Aktifkan MoU ini?')) return;
-    const reason=['REVOKED','EXPIRED'].includes(status)?window.prompt('Alasan penonaktifan/perubahan masa berlaku:'):null; if(['REVOKED','EXPIRED'].includes(status)&&!reason?.trim())return;
+       if (status === 'ACTIVE' && !window.confirm('Saya sudah memeriksa PDF final, kewenangan dan tanda tangan kedua pihak, meterai asli, serta masa berlaku. Aktifkan MoU ini?')) return;
+       const reason=['REVOKED','EXPIRED'].includes(status)?window.prompt('Alasan pencabutan atau perubahan masa berlaku:'):null; if(['REVOKED','EXPIRED'].includes(status)&&!reason?.trim())return;
     setDetail(null);
     runAction(
       () => api(`/admin/gps-agreements/${agreement.id}`, {
         method: 'PATCH',
         body: JSON.stringify({ status, reason, gpsTrackingAllowed, reviewed: status === 'ACTIVE', reviewedSha256: agreement.documentMetadata?.sha256 })
       }),
-      `${agreement.companyName || 'Agreement'} diperbarui menjadi ${humanAgreementStatus(status)}.`
+       `${agreement.companyName || 'MoU'} diperbarui menjadi ${humanAgreementStatus(status)}.`
     );
   };
 
-  return <div className="page-stack"><div className="section-split"><SectionIntro eyebrow="GPS AGREEMENTS" title="Manajemen MoU GPS" text="Kirim permintaan MoU kepada pemilik rental, lalu review dokumen final dan izin GPS." /><button type="button" className="primary-button" onClick={() => setShowCreate(true)} disabled={companies.length === 0}>+ Kirim permintaan MoU</button></div><div className="metric-grid agreement-metrics"><article className="metric-card"><span className="metric-icon">⌁</span><small>Total agreement</small><strong>{agreements.length}</strong><span className="metric-note">seluruh perusahaan</span></article><article className="metric-card"><span className="metric-icon">✓</span><small>MoU aktif</small><strong>{activeCount}</strong><span className="metric-note">GPS dapat digunakan</span></article><article className="metric-card"><span className="metric-icon">◌</span><small>Perlu review</small><strong>{pendingCount}</strong><span className="metric-note">draft atau pending</span></article><article className="metric-card"><span className="metric-icon">!</span><small>Perlu perhatian</small><strong>{attentionCount}</strong><span className="metric-note">expired atau dicabut</span></article></div><div className="agreement-grid">{agreements.map((agreement) => <article className="agreement-card detail-card" key={agreement.id} onClick={() => setDetail(agreement)} onKeyDown={(event) => openDetailWithKeyboard(event, () => setDetail(agreement))} role="button" tabIndex="0"><div className="agreement-card-top"><div><span className="section-label">MOU GPS</span><h3>{agreement.companyName || 'Perusahaan belum tersedia'}</h3></div><StatusBadge value={agreement.status} label={humanAgreementStatus(agreement.status)} /></div><div className="notice"><strong>Tahap: {agreement.workflowStage}</strong>{agreement.revisionReason&&<p>{agreement.revisionReason}</p>}{agreement.workflowStage==='WAITING_REVIEW'&&<button type="button" className="small-button" onClick={event=>{event.stopPropagation();setReview(agreement);setReviewReason('');}}>Minta revisi</button>}</div><div className="agreement-number">{agreement.agreementNumber || 'Nomor agreement belum tersedia'}</div><div className="agreement-meta"><div><span>Ditandatangani</span><strong>{formatDate(agreement.signedAt)}</strong></div><div><span>Berlaku sampai</span><strong>{formatDate(agreement.expiresAt)}</strong></div><span className={`agreement-gps ${agreement.gpsTrackingAllowed ? '' : 'off'}`}>⌁ GPS tracking {agreement.gpsTrackingAllowed ? 'diizinkan' : 'belum diizinkan'}</span></div><div className="agreement-card-footer">{agreement.onlineSimulation && <button type="button" className="small-button" onClick={(event) => { event.stopPropagation(); downloadFile(`/gps-agreements/${agreement.id}/online-simulation/document`, "mou-online-draf.pdf").catch((error) => onNotify("danger", error.message)); }}>Download draf online</button>}{agreement.documentPath && <button type="button" className="small-button" onClick={(event) => { event.stopPropagation(); downloadFile(`/gps-agreements/${agreement.id}/document`, "mou-final.pdf").catch((error) => onNotify("danger", error.message)); }}>Download PDF final</button>}<button type="button" className="small-button detail-card-action" onClick={(event) => { event.stopPropagation(); setDetail(agreement); }}>Lihat detail</button><select aria-label={`Status MoU ${agreement.companyName || ''}`} value={agreement.status} onClick={(event) => event.stopPropagation()} onChange={(event) => { event.stopPropagation(); updateStatus(agreement, event.target.value); }}>{[...new Set([agreement.status,...statusOptions.filter(status=>agreement.workflowStage==='WAITING_REVIEW'?true:agreement.status==='ACTIVE'?status!=='ACTIVE':false)])].map((status) => <option key={status} value={status}>{agreementStatusLabels[status]}</option>)}</select></div></article>)}{agreements.length === 0 && <EmptyState title="Belum ada MoU GPS" text="Agreement perusahaan rental akan muncul di sini." />}</div>{detail && <GpsAgreementDetailDrawer agreement={detail} onClose={() => setDetail(null)} onStatusChange={updateStatus} />}{review&&<div className="modal-backdrop"><section className="modal-card" role="dialog" aria-modal="true" aria-label="Alasan revisi MoU"><h3>Minta revisi MoU</h3><form className="stack-form" onSubmit={async e=>{e.preventDefault();try{await api(`/admin/gps-agreements/${review.id}`,{method:'PATCH',body:JSON.stringify({decision:'REVISION_REQUIRED',reason:reviewReason})});setReview(null);await onRefresh();}catch(err){onNotify('danger',err.message);}}}><label className="field"><span>Alasan revisi</span><textarea required maxLength={2000} value={reviewReason} onChange={e=>setReviewReason(e.target.value)} /></label><button className="primary-button">Kirim revisi</button><button type="button" className="secondary-button" onClick={()=>setReview(null)}>Batal</button></form></section></div>}{showCreate && <GpsAgreementCreateModal companies={companies} onClose={() => setShowCreate(false)} onRefresh={onRefresh} onNotify={onNotify} />}</div>;
+   return <div className="page-stack"><div className="section-split"><SectionIntro eyebrow="MANAJEMEN MOU GPS" title="Manajemen MoU GPS" text="Kirim permintaan MoU kepada pemilik rental, lalu periksa dokumen final dan izin GPS." /><button type="button" className="primary-button" onClick={() => setShowCreate(true)} disabled={companies.length === 0}>+ Kirim permintaan MoU</button></div><div className="metric-grid agreement-metrics"><article className="metric-card"><span className="metric-icon">⌁</span><small>Total MoU</small><strong>{agreements.length}</strong><span className="metric-note">seluruh perusahaan</span></article><article className="metric-card"><span className="metric-icon">✓</span><small>MoU aktif</small><strong>{activeCount}</strong><span className="metric-note">status aktif</span></article><article className="metric-card"><span className="metric-icon">◌</span><small>Perlu pemeriksaan</small><strong>{pendingCount}</strong><span className="metric-note">konsep atau menunggu</span></article><article className="metric-card"><span className="metric-icon">!</span><small>Perlu perhatian</small><strong>{attentionCount}</strong><span className="metric-note">berakhir, dicabut, atau diarsipkan</span></article></div><div className="category-filters" role="tablist" aria-label="Kategori MoU GPS">{categories.map(item=><button type="button" role="tab" aria-selected={category===item.key} className={`category-filter ${category===item.key?'active':''}`} key={item.key} onClick={()=>setCategory(item.key)}><span>{item.label}</span><strong>{item.key==='ALL'?agreements.length:agreements.filter(a=>mouCategory(a)===item.key).length}</strong></button>)}</div><div className="agreement-grid">{visibleAgreements.map((agreement) => <article className="agreement-card detail-card" key={agreement.id} onClick={() => setDetail(agreement)} onKeyDown={(event) => openDetailWithKeyboard(event, () => setDetail(agreement))} role="button" tabIndex="0"><div className="agreement-card-top"><div><span className="section-label">MOU GPS</span><h3>{agreement.companyName || 'Perusahaan belum tersedia'}</h3></div><StatusBadge value={agreement.status} label={humanAgreementStatus(agreement.status)} /></div><div className="notice"><strong>Tahap: {mouStageLabel(agreement)}</strong>{agreement.revisionReason&&<p>{mouReason(agreement.revisionReason)}</p>}{agreement.workflowStage==='WAITING_REVIEW'&&<button type="button" className="small-button" onClick={event=>{event.stopPropagation();setReview(agreement);setReviewReason('');}}>Minta perbaikan</button>}</div><div className="agreement-number">{agreement.agreementNumber || 'Nomor MoU belum tersedia'}</div><div className="agreement-meta"><div><span>Ditandatangani</span><strong>{formatDate(agreement.signedAt)}</strong></div><div><span>Berlaku sampai</span><strong>{formatDate(agreement.expiresAt)}</strong></div><span className={`agreement-gps ${agreement.gpsTrackingAllowed ? '' : 'off'}`}>⌁ Pelacakan GPS {agreement.gpsTrackingAllowed ? 'diizinkan' : 'belum diizinkan'}</span></div><div className="agreement-card-footer">{agreement.onlineSimulation && <button type="button" className="small-button" onClick={(event) => { event.stopPropagation(); downloadFile(`/gps-agreements/${agreement.id}/online-simulation/document`, "mou-online-draf.pdf").catch((error) => onNotify("danger", error.message)); }}>Unduh draf online</button>}{agreement.documentPath && <button type="button" className="small-button" onClick={(event) => { event.stopPropagation(); downloadFile(`/gps-agreements/${agreement.id}/document`, "mou-final.pdf").catch((error) => onNotify("danger", error.message)); }}>Unduh PDF final</button>}<button type="button" className="small-button detail-card-action" onClick={(event) => { event.stopPropagation(); setDetail(agreement); }}>Lihat detail</button><select aria-label={`Status MoU ${agreement.companyName || ''}`} value={agreement.status} onClick={(event) => event.stopPropagation()} onChange={(event) => { event.stopPropagation(); updateStatus(agreement, event.target.value); }}>{[...new Set([agreement.status,...statusOptions.filter(status=>agreement.workflowStage==='WAITING_REVIEW'?true:agreement.status==='ACTIVE'?status!=='ACTIVE':false)])].map((status) => <option key={status} value={status}>{agreementStatusLabels[status]}</option>)}</select></div></article>)}{visibleAgreements.length === 0 && <EmptyState title="Belum ada MoU di kategori ini" text="Pilih kategori lain atau kirim permintaan MoU baru." />}</div>{detail && <GpsAgreementDetailDrawer agreement={detail} onClose={() => setDetail(null)} onStatusChange={updateStatus} />}{review&&<div className="modal-backdrop"><section className="modal-card" role="dialog" aria-modal="true" aria-label="Alasan perbaikan MoU"><h3>Minta perbaikan MoU</h3><form className="stack-form" onSubmit={async e=>{e.preventDefault();try{await api(`/admin/gps-agreements/${review.id}`,{method:'PATCH',body:JSON.stringify({decision:'REVISION_REQUIRED',reason:reviewReason})});setReview(null);await onRefresh();}catch(err){onNotify('danger',err.message);}}}><label className="field"><span>Alasan perbaikan</span><textarea required maxLength={2000} value={reviewReason} onChange={e=>setReviewReason(e.target.value)} /></label><button className="primary-button">Kirim permintaan perbaikan</button><button type="button" className="secondary-button" onClick={()=>setReview(null)}>Batal</button></form></section></div>}{showCreate && <GpsAgreementCreateModal companies={companies} onClose={() => setShowCreate(false)} onRefresh={onRefresh} onNotify={onNotify} />}</div>;
 }
 
 function CompanyOnboardingModal({ onClose, onRefresh, onNotify }) {
@@ -674,7 +863,7 @@ function CompanyOnboardingModal({ onClose, onRefresh, onNotify }) {
       }
       await onRefresh();
       const inviteMessage = invitation?.temporaryPassword ? ` Password demo sementara: ${invitation.temporaryPassword}` : '';
-      onNotify('success', `Perusahaan ${form.name || 'rental'} berhasil dibuat. MoU ${agreement?.agreementNumber || 'otomatis'} dikirim sebagai permintaan Pending.${form.adminEmail ? ` Undangan dikirim ke ${form.adminEmail}.` : ''}${inviteMessage}`);
+       onNotify('success', `Perusahaan ${form.name || 'rental'} berhasil dibuat. MoU ${agreement?.agreementNumber || 'otomatis'} dikirim sebagai permintaan yang menunggu pemeriksaan.${form.adminEmail ? ` Undangan dikirim ke ${form.adminEmail}.` : ''}${inviteMessage}`);
       localStorage.removeItem('transrent.onboarding');onClose();
     } catch (submitError) {
       setError(submitError.message);
@@ -683,7 +872,7 @@ function CompanyOnboardingModal({ onClose, onRefresh, onNotify }) {
     }
   };
 
-  return <div className="modal-backdrop" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="modal-card wide-modal"><div className="drawer-header"><div><span className="section-label">NEW RENTAL COMPANY</span><h3>Tambah perusahaan rental</h3><p>Perusahaan dibuat Pending sampai disetujui Admin Pusat.</p></div><button type="button" className="close-button" onClick={onClose}>×</button></div>{error && <div className="notice danger">{error}</div>}<form className="stack-form" onSubmit={submit}><div className="onboarding-section"><div className="onboarding-heading"><span className="section-label">01 · PROFIL PERUSAHAAN</span><small>Data dasar perusahaan rental</small></div><div className="form-grid two"><Field label="Nama perusahaan" value={form.name} onChange={(value) => update('name', value)} required /><Field label="Nama legal" value={form.legalName} onChange={(value) => update('legalName', value)} /></div><div className="form-grid two"><Field label="Email perusahaan" type="email" value={form.email} onChange={(value) => update('email', value)} /><Field label="Nomor telepon" value={form.phone} onChange={(value) => update('phone', value)} /></div><Field label="Deskripsi" value={form.description} onChange={(value) => update('description', value)} /></div><div className="onboarding-section"><div className="onboarding-heading"><span className="section-label">02 · ADMIN RENTAL</span><small>Opsional, bisa diundang setelah perusahaan dibuat</small></div><div className="form-grid two"><Field label="Nama PIC" value={form.adminName} onChange={(value) => update('adminName', value)} /><Field label="Email undangan" type="email" value={form.adminEmail} onChange={(value) => update('adminEmail', value)} /></div><p className="helper-text">Admin Pusat tidak membuat password. Sistem mengirim undangan dan Admin Rental membuat password sendiri.</p></div><div className="onboarding-section"><div className="onboarding-heading"><span className="section-label">03 · PERMINTAAN MOU</span><small>Nomor dibuat otomatis oleh sistem</small></div><div className="agreement-auto-number"><span>Nomor MoU</span><strong>Otomatis saat disimpan</strong></div><p className="helper-text">Permintaan akan muncul di menu MoU layanan milik Admin Rental. Pemilik melengkapi persetujuan atau mengunggah PDF final; Admin Pusat mereview setelahnya.</p><Field label="Catatan permintaan MoU" value={form.notes} onChange={(value) => update('notes', value)} /></div><div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Batal</button><button className="primary-button" disabled={busy}>{busy ? 'Menyimpan...' : companyId ? 'Lanjutkan setup' : 'Buat perusahaan'}</button></div></form></section></div>;
+  return <div className="modal-backdrop" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="modal-card wide-modal"><div className="drawer-header"><div><span className="section-label">PERUSAHAAN RENTAL BARU</span><h3>Tambah perusahaan rental</h3><p>Perusahaan dibuat dengan status menunggu persetujuan Admin Pusat.</p></div><button type="button" className="close-button" onClick={onClose}>×</button></div>{error && <div className="notice danger">{error}</div>}<form className="stack-form" onSubmit={submit}><div className="onboarding-section"><div className="onboarding-heading"><span className="section-label">01 · PROFIL PERUSAHAAN</span><small>Data dasar perusahaan rental</small></div><div className="form-grid two"><Field label="Nama perusahaan" value={form.name} onChange={(value) => update('name', value)} required /><Field label="Nama legal" value={form.legalName} onChange={(value) => update('legalName', value)} /></div><div className="form-grid two"><Field label="Email perusahaan" type="email" value={form.email} onChange={(value) => update('email', value)} /><Field label="Nomor telepon" value={form.phone} onChange={(value) => update('phone', value)} /></div><Field label="Deskripsi" value={form.description} onChange={(value) => update('description', value)} /></div><div className="onboarding-section"><div className="onboarding-heading"><span className="section-label">02 · PENGELOLA RENTAL</span><small>Opsional, bisa diundang setelah perusahaan dibuat</small></div><div className="form-grid two"><Field label="Nama penanggung jawab" value={form.adminName} onChange={(value) => update('adminName', value)} /><Field label="Email undangan" type="email" value={form.adminEmail} onChange={(value) => update('adminEmail', value)} /></div><p className="helper-text">Admin Pusat tidak membuat kata sandi. Sistem mengirim undangan dan pengelola rental membuat kata sandinya sendiri.</p></div><div className="onboarding-section"><div className="onboarding-heading"><span className="section-label">03 · PERMINTAAN MOU</span><small>Nomor dibuat otomatis oleh sistem</small></div><div className="agreement-auto-number"><span>Nomor MoU</span><strong>Otomatis saat disimpan</strong></div><p className="helper-text">Permintaan akan muncul di menu MoU layanan milik pengelola rental. Pemilik melengkapi persetujuan atau mengunggah PDF final; Admin Pusat memeriksanya setelah itu.</p><Field label="Catatan permintaan MoU" value={form.notes} onChange={(value) => update('notes', value)} /></div><div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Batal</button><button className="primary-button" disabled={busy}>{busy ? 'Menyimpan...' : companyId ? 'Lanjutkan pengaturan' : 'Buat perusahaan'}</button></div></form></section></div>;
 }
 
 function GpsAgreementCreateModal({ companies, onClose, onRefresh, onNotify }) {
@@ -696,39 +885,136 @@ function GpsAgreementCreateModal({ companies, onClose, onRefresh, onNotify }) {
     try {
       const response = await api(`/admin/companies/${companyId}/agreements`, { method: 'POST', body: JSON.stringify({ notes }) });
       await onRefresh();
-      onNotify('success', `Permintaan MoU ${response.agreement?.agreementNumber || ''} dikirim ke menu MoU layanan perusahaan rental.`);
+       onNotify('success', `Permintaan MoU ${response.agreement?.agreementNumber || ''} dikirim ke menu MoU layanan perusahaan rental.`);
       onClose();
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   };
   return <div className="modal-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}><section className="modal-card wide-modal" role="dialog" aria-modal="true" aria-labelledby="mou-request-title">
-    <div className="drawer-header"><div><span className="section-label">PERMINTAAN MOU</span><h3 id="mou-request-title">Kirim permintaan MoU</h3><p>Pemilik rental melengkapi MoU melalui menu MoU layanan. Admin Pusat mereview dokumen final yang diterima.</p></div><button type="button" className="close-button" aria-label="Tutup" disabled={busy} onClick={onClose}>x</button></div>
+     <div className="drawer-header"><div><span className="section-label">PERMINTAAN MOU</span><h3 id="mou-request-title">Kirim permintaan MoU</h3><p>Pemilik rental melengkapi MoU melalui menu MoU layanan. Admin Pusat memeriksa dokumen final yang diterima.</p></div><button type="button" className="close-button" aria-label="Tutup" disabled={busy} onClick={onClose}>x</button></div>
     {error && <div className="notice danger" role="alert">{error}</div>}
     <form className="stack-form" onSubmit={submit}>
       <label className="field"><span>Perusahaan tujuan</span><select required value={companyId} disabled={busy} onChange={(event) => setCompanyId(event.target.value)}>{companies.map((company) => <option key={company.id} value={company.id}>{company.name} - {humanStatus(company.status)}</option>)}</select></label>
       <div className="agreement-auto-number"><span>Nomor permintaan MoU</span><strong>Dibuat otomatis saat dikirim</strong></div>
       <label className="field"><span>Catatan untuk pemilik rental</span><textarea value={notes} maxLength={2000} disabled={busy} onChange={(event) => setNotes(event.target.value)} placeholder="Contoh: Mohon lengkapi persetujuan MoU layanan TransRent." /></label>
-      <p className="helper-text">Permintaan masuk sebagai PENDING. Tanggal tanda tangan, masa berlaku, dan PDF final dilengkapi oleh pemilik rental. Pengiriman berlangsung melalui aplikasi.</p>
+       <p className="helper-text">Permintaan masuk dengan status menunggu pemeriksaan. Tanggal tanda tangan, masa berlaku, dan PDF final dilengkapi oleh pemilik rental. Pengiriman berlangsung melalui aplikasi.</p>
       <div className="modal-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Batal</button><button className="primary-button" disabled={busy || !companyId}>{busy ? 'Mengirim...' : 'Kirim permintaan'}</button></div>
     </form>
   </section></div>;
 }
 
-function FleetPage({ fleet }) {
-  const [detail, setDetail] = useState(null);
-  return <div className="page-stack"><SectionIntro eyebrow="FLEET CONTROL" title="Armada dan kesiapan GPS" text="Kendaraan tanpa GPS READY tidak dapat dipesan atau handover." /><div className="fleet-grid">{fleet.map((vehicle) => <article className="fleet-card detail-card" key={vehicle.id} onClick={() => setDetail(vehicle)} onKeyDown={(event) => openDetailWithKeyboard(event, () => setDetail(vehicle))} role="button" tabIndex="0"><img src={vehicle.image} alt="" /><div className="fleet-card-copy"><div className="fleet-card-top"><span className="vehicle-type">{vehicle.type === 'CAR' ? 'MOBIL' : 'MOTOR'}</span><StatusBadge value={vehicle.status} /></div><h3>{vehicle.name}</h3><p>{vehicle.company.name} · {vehicle.branch.name}</p><div className="fleet-meta"><span>GPS <b className={vehicle.gpsStatus === 'READY' ? 'green-text' : 'red-text'}>{humanStatus(vehicle.gpsStatus)}</b></span><span>{vehicle.plateNumber}</span>{vehicle.repairRequired && <strong className="red-text">Perlu REPAIR</strong>}</div><button type="button" className="small-button detail-card-action" onClick={(event) => { event.stopPropagation(); setDetail(vehicle); }}>Lihat detail</button></div></article>)}</div>{detail && <FleetDetailDrawer vehicle={detail} onClose={() => setDetail(null)} />}</div>;
+function FleetPage({ fleet, actor, companies, onRefresh, onNotify }) {
+  const [detailId, setDetailId] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [filter, setFilter] = useState('ACTIVE');
+  const [master, setMaster] = useState({ branches: [], devices: [], vehicles: [] });
+  const [loadError, setLoadError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const loadMaster = useCallback(async () => {
+    try { setMaster(await api('/admin/master')); setLoadError(''); }
+    catch (error) { setLoadError(error.message); }
+  }, []);
+  useEffect(() => { loadMaster(); }, [loadMaster]);
+  const detail = fleet.find((vehicle) => vehicle.id === detailId);
+  const filters = [
+    { key: 'ACTIVE', label: 'Armada aktif', match: (v) => v.status !== 'INACTIVE' },
+    { key: 'AVAILABLE', label: 'Tersedia', match: (v) => v.status === 'AVAILABLE' },
+    { key: 'BUSY', label: 'Sedang digunakan / dirawat', match: (v) => !['AVAILABLE','INACTIVE'].includes(v.status) },
+    { key: 'INACTIVE', label: 'Tidak aktif', match: (v) => v.status === 'INACTIVE' }
+  ];
+  const visible = fleet.filter(filters.find((item) => item.key === filter).match);
+  const refresh = async () => { await Promise.all([onRefresh(), loadMaster()]); };
+  const savePhoto = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !detail) return;
+    if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024) {
+      onNotify('danger', 'Pilih foto JPG, PNG, atau WebP dengan ukuran maksimal 2 MB.'); return;
+    }
+    setBusy(true);
+    try {
+      await api(`/admin/vehicles/${detail.id}/photo`, { method: 'PUT', body: JSON.stringify({ image: await fileToDataUrl(file) }) });
+      await refresh();
+      onNotify('success', 'Foto kendaraan berhasil diperbarui.');
+    } catch (error) { onNotify('danger', error.message); }
+    finally { setBusy(false); }
+  };
+  const archive = async () => {
+    if (!detail || !window.confirm(`Hapus ${detail.name} dari armada aktif? Riwayat transaksi tetap tersimpan dan kendaraan dapat diaktifkan kembali.`)) return;
+    setBusy(true);
+    try {
+      await api(`/admin/vehicles/${detail.id}`, { method: 'DELETE' });
+      setDetailId(null); await refresh(); onNotify('success', 'Kendaraan dipindahkan ke armada tidak aktif.');
+    } catch (error) { onNotify('danger', error.message); }
+    finally { setBusy(false); }
+  };
+  const restore = async () => {
+    if (!detail) return;
+    const payload = { companyId: detail.companyId, branchId: detail.branchId, gpsDeviceId: detail.gpsDeviceId || '', name: detail.name, plateNumber: detail.plateNumber, type: detail.type, transmission: detail.transmission, seats: detail.seats, year: detail.year, pricePerDay: detail.pricePerDay, deposit: detail.deposit, status: 'AVAILABLE' };
+    setBusy(true);
+    try {
+      await api(`/admin/master/vehicles/${detail.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      await refresh(); onNotify('success', 'Kendaraan berhasil diaktifkan kembali.');
+    } catch (error) { onNotify('danger', error.message); }
+    finally { setBusy(false); }
+  };
+  return <div className="page-stack">
+    <div className="section-split"><SectionIntro eyebrow="KENDALI ARMADA" title="Armada dan kesiapan GPS" text="Kelola kendaraan dan foto. Kendaraan tanpa GPS siap belum dapat dipesan." /><button type="button" className="primary-button" onClick={() => setEditing('NEW')}>+ Tambah armada</button></div>
+    {loadError && <div className="notice danger" role="alert">Data cabang dan GPS belum dapat dimuat: {loadError} <button type="button" className="small-button" onClick={loadMaster}>Coba lagi</button></div>}
+    <div className="category-filters" role="tablist" aria-label="Filter armada">{filters.map((item) => <button type="button" role="tab" aria-selected={item.key === filter} key={item.key} className={`category-filter ${item.key === filter ? 'active' : ''}`} onClick={() => setFilter(item.key)}><span>{item.label}</span><strong>{fleet.filter(item.match).length}</strong></button>)}</div>
+    {!visible.length ? <EmptyState title="Belum ada kendaraan di kategori ini" text="Pilih kategori lain atau tambahkan kendaraan." /> : <div className="fleet-grid">{visible.map((vehicle) => <article className="fleet-card detail-card" key={vehicle.id} onClick={() => setDetailId(vehicle.id)} onKeyDown={(event) => openDetailWithKeyboard(event, () => setDetailId(vehicle.id))} role="button" tabIndex="0"><img src={vehicleImageSrc(vehicle.image)} onError={onVehicleImageError} alt="" /><div className="fleet-card-copy"><div className="fleet-card-top"><span className="vehicle-type">{vehicle.type === 'CAR' ? 'MOBIL' : 'MOTOR'}</span><StatusBadge value={vehicle.status} /></div><h3>{vehicle.name}</h3><p>{vehicle.company?.name || '-'} · {vehicle.branch?.name || '-'}</p><div className="fleet-meta"><span>GPS <b className={vehicle.gpsStatus === 'READY' ? 'green-text' : 'red-text'}>{humanStatus(vehicle.gpsStatus)}</b></span><span>{vehicle.plateNumber}</span>{vehicle.repairRequired && <strong className="red-text">Perlu perbaikan</strong>}</div><button type="button" className="small-button detail-card-action" onClick={(event) => { event.stopPropagation(); setDetailId(vehicle.id); }}>Lihat detail</button></div></article>)}</div>}
+    {detail && <FleetDetailDrawer vehicle={detail} gpsCode={master.devices.find((device) => device.id === detail.gpsDeviceId)?.deviceCode} onClose={() => setDetailId(null)} actions={<div className="fleet-detail-actions"><button type="button" className="primary-button" disabled={busy || !!loadError} onClick={() => { setEditing(detail); setDetailId(null); }}>Ubah data</button><label className="secondary-button fleet-photo-button">{busy ? 'Memproses...' : 'Tambah / ganti foto'}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={savePhoto} /></label>{detail.status === 'INACTIVE' ? <button type="button" className="secondary-button" disabled={busy} onClick={restore}>Aktifkan kembali</button> : <button type="button" className="small-button danger" disabled={busy} onClick={archive}>Hapus armada</button>}<p className="helper-text">Foto maksimal 2 MB. Kendaraan yang dihapus tetap tersimpan dalam riwayat dan dapat diaktifkan kembali.</p></div>} />}
+    {editing && <FleetForm vehicle={editing === 'NEW' ? null : editing} actor={actor} companies={companies} master={master} onClose={() => setEditing(null)} onSaved={async (photoError) => { setEditing(null); await refresh(); onNotify(photoError ? 'danger' : 'success', photoError ? `Kendaraan tersimpan, tetapi foto belum tersimpan: ${photoError}. Tambahkan lagi dari detail armada.` : 'Data armada berhasil disimpan.'); }} />}
+  </div>;
 }
 
 function MaintenancePage({ maintenance, fleet, runAction }) {
-  const [vehicleId, setVehicleId] = useState(fleet[0]?.id || '');
-  const [title, setTitle] = useState('Servis berkala');
+  const availableFleet = fleet.filter((vehicle) => vehicle.status !== 'INACTIVE');
+  const [vehicleId, setVehicleId] = useState(availableFleet[0]?.id || '');
+  const [title, setTitle] = useState('');
   const [type, setType] = useState('SERVICE');
+  const [scheduledDate, setScheduledDate] = useState(todayString());
+  const [scheduledTime, setScheduledTime] = useState('09:00');
+  const [section, setSection] = useState('LIST');
+  const [filter, setFilter] = useState('ALL');
+  const [month, setMonth] = useState(todayString().slice(0, 7));
+  const [selectedDate, setSelectedDate] = useState('');
+  const [calendarOpen, setCalendarOpen] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const filters = [
+    { key: 'ALL', label: 'Semua' }, { key: 'SCHEDULED', label: 'Terjadwal' },
+    { key: 'IN_PROGRESS', label: 'Sedang dikerjakan' }, { key: 'COMPLETED', label: 'Selesai' },
+    { key: 'CANCELLED', label: 'Dibatalkan' }
+  ];
+  const statusItems = filter === 'ALL' ? maintenance : maintenance.filter((item) => item.status === filter);
+  const visible = statusItems.filter((item) => !selectedDate || scheduleDay(item.scheduledAt) === selectedDate).slice().sort((a,b) => (b.scheduledAt || '').localeCompare(a.scheduledAt || ''));
   const lifecycleAction = (item) => {
-    if (item.status === 'SCHEDULED') return <><button className="small-button" onClick={() => runAction(() => api(`/maintenance/${item.id}/start`, { method: 'POST' }), 'Maintenance dimulai.')}>Mulai</button><button className="small-button danger" onClick={() => runAction(() => api(`/maintenance/${item.id}/cancel`, { method: 'POST' }), 'Maintenance dibatalkan.')}>Batalkan</button></>;
-    if (item.status === 'IN_PROGRESS') return <><button className="small-button primary" onClick={() => runAction(() => api(`/maintenance/${item.id}/complete`, { method: 'POST' }), 'Maintenance selesai.')}>Selesai</button><button className="small-button danger" onClick={() => runAction(() => api(`/maintenance/${item.id}/cancel`, { method: 'POST' }), 'Maintenance dibatalkan.')}>Batalkan</button></>;
+    if (item.status === 'SCHEDULED') return <><button type="button" className="small-button" onClick={() => runAction(() => api(`/maintenance/${item.id}/start`, { method: 'POST' }), 'Perawatan dimulai.')}>Mulai</button><button type="button" className="small-button danger" onClick={() => runAction(() => api(`/maintenance/${item.id}/cancel`, { method: 'POST' }), 'Perawatan dibatalkan.')}>Batalkan</button></>;
+    if (item.status === 'IN_PROGRESS') return <><button type="button" className="small-button primary" onClick={() => runAction(() => api(`/maintenance/${item.id}/complete`, { method: 'POST' }), 'Perawatan selesai.')}>Selesai</button><button type="button" className="small-button danger" onClick={() => runAction(() => api(`/maintenance/${item.id}/cancel`, { method: 'POST' }), 'Perawatan dibatalkan.')}>Batalkan</button></>;
     return null;
   };
-  return <div className="page-stack"><SectionIntro eyebrow="FLEET CARE" title="Maintenance kendaraan" text="Kendaraan maintenance otomatis tidak tersedia untuk reservasi." /><div className="two-column"><div className="panel"><div className="panel-heading"><div><span className="section-label">NEW TASK</span><h3>Jadwalkan maintenance</h3></div></div><form className="stack-form" onSubmit={(event) => { event.preventDefault(); runAction(() => api('/maintenance', { method: 'POST', body: JSON.stringify({ vehicleId, title, type }) }), 'Maintenance berhasil dibuat.'); }}><label className="field"><span>Kendaraan</span><select value={vehicleId} onChange={(event) => setVehicleId(event.target.value)}>{fleet.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.name}</option>)}</select></label><label className="field"><span>Jenis pekerjaan</span><select value={type} onChange={(e) => setType(e.target.value)}><option value="SERVICE">SERVICE — perawatan rutin</option><option value="REPAIR">REPAIR — perbaikan kerusakan</option></select></label><p>Kerusakan hanya dinyatakan diperbaiki setelah REPAIR selesai. Membatalkan pekerjaan tidak menghapus kerusakan.</p><Field label="Judul maintenance" value={title} onChange={setTitle} /><button className="primary-button">Simpan maintenance</button></form></div><div className="panel"><div className="panel-heading"><div><span className="section-label">MAINTENANCE QUEUE</span><h3>Daftar pekerjaan</h3></div></div>{maintenance.map((item) => <div className="maintenance-row" key={item.id}><span className="task-icon">✦</span><div><strong>{item.title}</strong><span>{item.vehicle?.name || 'Kendaraan'}</span><small>{item.type} · {item.notes}</small></div><div className="row-side"><StatusBadge value={item.status} /><div className="inline-actions">{lifecycleAction(item)}</div></div></div>)}{maintenance.length === 0 && <EmptyState title="Belum ada maintenance" text="Jadwal servis akan muncul di sini." />}</div></div></div>;
+  return <div className="page-stack">
+    <SectionIntro eyebrow="PERAWATAN ARMADA" title="Perawatan kendaraan" text="Pantau jadwal, pekerjaan yang sedang berjalan, dan riwayat perawatan kendaraan." />
+    <div className="category-tabs category-tabs--split" role="tablist" aria-label="Bagian perawatan">
+      <button type="button" role="tab" aria-selected={section === 'LIST'} className={`category-tab ${section === 'LIST' ? 'active' : ''}`} onClick={() => setSection('LIST')}><span className="category-tab-icon">▤</span><span className="category-tab-copy"><strong>Daftar perawatan</strong><small>Jadwal dan riwayat pekerjaan</small></span><b>{maintenance.length}</b></button>
+      <button type="button" role="tab" aria-selected={section === 'NEW'} className={`category-tab ${section === 'NEW' ? 'active' : ''}`} onClick={() => setSection('NEW')}><span className="category-tab-icon">＋</span><span className="category-tab-copy"><strong>Jadwalkan perawatan</strong><small>Tambah pekerjaan kendaraan</small></span></button>
+    </div>
+    {section === 'NEW' ? <div className="panel maintenance-form-panel"><div className="panel-heading"><div><span className="section-label">PEKERJAAN BARU</span><h3>Jadwalkan perawatan</h3></div></div>
+      <form className="stack-form" onSubmit={async (event) => { event.preventDefault(); if (saving) return; setSaving(true); const scheduledAt = new Date(`${scheduledDate}T${scheduledTime}:00+08:00`).toISOString(); const saved = await runAction(() => api('/maintenance', { method: 'POST', body: JSON.stringify({ vehicleId, title, type, scheduledAt }) }), 'Perawatan berhasil dibuat.'); if (saved) { setSection('LIST'); setFilter('ALL'); setSelectedDate(''); setTitle(''); } setSaving(false); }}>
+        <label className="field"><span>Kendaraan</span><select required value={vehicleId} onChange={(event) => setVehicleId(event.target.value)}><option value="">Pilih kendaraan</option>{availableFleet.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.name} · {vehicle.plateNumber}</option>)}</select></label>
+        <label className="field"><span>Jenis pekerjaan</span><select value={type} onChange={(event) => setType(event.target.value)}><option value="SERVICE">Perawatan rutin</option><option value="REPAIR">Perbaikan kerusakan</option></select></label>
+        <Field label="Judul perawatan" value={title} onChange={setTitle} required />
+        <div className="form-grid two"><label className="field"><span>Tanggal perawatan</span><input type="date" required value={scheduledDate} onChange={(event) => setScheduledDate(event.target.value)} /></label><label className="field"><span>Waktu (WITA)</span><input type="time" required value={scheduledTime} onChange={(event) => setScheduledTime(event.target.value)} /></label></div>
+        <p className="helper-text">Kendaraan langsung tidak tersedia untuk reservasi setelah perawatan dijadwalkan. Perbaikan dinyatakan selesai setelah pekerjaannya selesai.</p>
+        <button className="primary-button" disabled={!vehicleId || saving}>{saving ? 'Menyimpan...' : 'Simpan perawatan'}</button>
+      </form></div> : <>
+      <div className="schedule-toolbar"><div className="category-filters" role="tablist" aria-label="Filter status perawatan">{filters.map((item) => <button type="button" role="tab" aria-selected={item.key === filter} key={item.key} className={`category-filter ${item.key === filter ? 'active' : ''}`} onClick={() => { setFilter(item.key); setSelectedDate(''); }}><span>{item.label}</span><strong>{item.key === 'ALL' ? maintenance.length : maintenance.filter((record) => record.status === item.key).length}</strong></button>)}</div><button type="button" className="secondary-button schedule-calendar-toggle" onClick={() => setCalendarOpen(!calendarOpen)}>{calendarOpen ? 'Tutup kalender' : 'Lihat kalender'}</button></div>
+      <div className={`schedule-content ${calendarOpen ? 'has-calendar' : ''}`}><div className="panel">
+        <div className="panel-heading"><div><span className="section-label">DAFTAR PEKERJAAN</span><h3>{selectedDate ? `Perawatan tanggal ${formatDate(selectedDate + 'T12:00:00+08:00')}` : 'Daftar perawatan'}</h3><p className="helper-text">Tanggal mengikuti waktu Bali (WITA).</p></div>{selectedDate && <button type="button" className="small-button" onClick={() => setSelectedDate('')}>Semua tanggal</button>}</div>
+        {!visible.length ? <EmptyState title="Belum ada perawatan di pilihan ini" text="Pilih status atau tanggal lain untuk melihat pekerjaan." /> : visible.map((item) => <div className="maintenance-row" key={item.id}><span className="task-icon">✦</span><div><strong>{item.title}</strong><span>{item.vehicle?.name || 'Kendaraan'} · {humanStatus(item.type)}</span><small>{item.scheduledAt ? formatDateTime(item.scheduledAt) : 'Tanggal belum tersedia'}{item.notes ? ` · ${item.notes}` : ''}</small></div><div className="row-side"><StatusBadge value={item.status} /><div className="inline-actions">{lifecycleAction(item)}</div></div></div>)}
+      </div>{calendarOpen && <ScheduleCalendar month={month} setMonth={setMonth} selected={selectedDate} entries={statusItems.map((item) => ({ day: scheduleDay(item.scheduledAt) }))} onSelect={(day) => setSelectedDate(day === selectedDate ? '' : day)} />}</div>
+    </>}
+  </div>;
 }
 
 function InspectionModal({ mode, target, onClose, onDone }) {
@@ -758,12 +1044,26 @@ function InspectionModal({ mode, target, onClose, onDone }) {
     setBusy(true); setError('');
     try {
       const body = { staffChecklist: Object.entries(checklist).filter(([, value]) => value).map(([key]) => checklistLabels[key]), staffPhotos, customerPhotos, customerSignature: signature, notes };
-      if (isBefore) await api(`/reservations/${subject.id}/handover`, { method: 'POST', body: JSON.stringify(body) });
-      else await api(`/rentals/${subject.id}/return`, { method: 'POST', body: JSON.stringify({ ...body, actualReturnDate, returnMethod, returnSchedule: returnMethod === 'STAFF_PICKUP' ? { date: actualReturnDate, time: pickupTime, address: pickupAddress } : null, damageItems: damageType && damageAmount ? [{ type: damageType, amount: Number(damageAmount) }] : [] }) });
-      onDone();
+      const result = isBefore
+        ? await api(`/reservations/${subject.id}/handover`, { method: 'POST', body: JSON.stringify(body) })
+        : await api(`/rentals/${subject.id}/return`, { method: 'POST', body: JSON.stringify({ ...body, actualReturnDate, returnMethod, returnSchedule: returnMethod === 'STAFF_PICKUP' ? { date: actualReturnDate, time: pickupTime, address: pickupAddress } : null, damageItems: damageType && damageAmount ? [{ type: damageType, amount: Number(damageAmount) }] : [] }) });
+      onDone(result);
     } catch (submitError) { setError(submitError.message); } finally { setBusy(false); }
   };
-  return <div className="modal-backdrop"><section className="modal-card wide-modal"><div className="drawer-header"><div><span className="section-label">{isBefore ? 'HANDOVER / BEFORE' : 'RETURN / AFTER'}</span><h3>{isBefore ? 'Dokumentasi serah-terima' : 'Dokumentasi pengembalian'}</h3><p>{subject.vehicle?.name || subject.vehicle?.name}</p></div><button className="close-button" onClick={onClose}>×</button></div>{error && <div className="notice danger">{error}</div>}<form onSubmit={submit} className="inspection-form"><div className="notice">Foto dan tanda tangan saat ini placeholder opsional, belum diverifikasi keasliannya.</div><div className="inspection-columns"><div><h4>1. Foto staff</h4><FileField label="Upload foto kondisi dari staff" multiple onChange={(files) => readFiles(files, setStaffPhotos)} /><PhotoPreview images={staffPhotos} /></div><div><h4>2. Foto customer</h4><FileField label="Upload foto kondisi dari customer" multiple onChange={(files) => readFiles(files, setCustomerPhotos)} /><PhotoPreview images={customerPhotos} /></div></div><div><h4>3. Checklist staff</h4><div className="checklist-grid">{Object.entries(checklistLabels).map(([key, label]) => <label className="check-item" key={key}><input type="checkbox" checked={checklist[key]} onChange={(event) => setChecklist((current) => ({ ...current, [key]: event.target.checked }))} /><span>{label}</span></label>)}</div></div>{!isBefore && <div className="return-options"><h4>4. Return dan denda</h4><div className="form-grid three"><label className="field"><span>Metode return</span><select value={returnMethod} onChange={(event) => setReturnMethod(event.target.value)}><option value="SELF_RETURN">Kembali ke cabang awal</option><option value="STAFF_PICKUP">Diambil staff</option></select></label><label className="field"><span>Tanggal aktual</span><input type="date" value={actualReturnDate} onChange={(event) => setActualReturnDate(event.target.value)} /></label>{returnMethod === 'STAFF_PICKUP' && <label className="field"><span>Jam pickup</span><input type="time" value={pickupTime} onChange={(event) => setPickupTime(event.target.value)} /></label>}</div>{returnMethod === 'STAFF_PICKUP' && <Field label="Alamat pickup staff" value={pickupAddress} onChange={setPickupAddress} required />}<div className="form-grid two"><label className="field"><span>Jenis kerusakan (opsional)</span><select value={damageType} onChange={(event) => setDamageType(event.target.value)}><option value="">Tidak ada kerusakan</option><option value="BODY">Bodi/kaca</option><option value="TIRE">Ban/velg</option><option value="LIGHT">Lampu</option><option value="ENGINE">Mesin</option><option value="EQUIPMENT">Kelengkapan</option></select></label><Field label="Nominal denda" type="number" value={damageAmount} onChange={setDamageAmount} /></div></div>}<div><h4>{isBefore ? '4' : '5'}. Tanda tangan customer</h4><SignaturePad onChange={setSignature} /></div><label className="field"><span>Catatan inspeksi</span><textarea rows="3" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Tambahkan catatan kondisi..." /></label><div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Batal</button><button className="primary-button" disabled={busy}>{busy ? 'Menyimpan...' : isBefore ? 'Simpan handover' : 'Simpan return'}</button></div></form></section></div>;
+  return <div className="modal-backdrop"><section className="modal-card wide-modal" role="dialog" aria-modal="true" aria-labelledby="inspection-form-title">
+    <div className="drawer-header"><div><span className="section-label">{isBefore ? 'SERAH TERIMA / PEMERIKSAAN AWAL' : 'PENGEMBALIAN / PEMERIKSAAN AKHIR'}</span><h3 id="inspection-form-title">{isBefore ? 'Dokumentasi serah terima' : 'Dokumentasi pengembalian'}</h3><p>{subject.vehicle?.name || 'Kendaraan'}</p></div><button type="button" className="close-button" aria-label="Tutup" onClick={onClose}>×</button></div>
+    {error && <div className="notice danger" role="alert">{error}</div>}
+    <form onSubmit={submit} className="inspection-form">
+      {!isBefore && <InitialInspectionReference rentalId={subject.id} />}
+      <div className="notice">Foto dan tanda tangan masih bersifat contoh dan belum diperiksa keasliannya.</div>
+      <div className="inspection-columns"><div><h4>1. Foto petugas</h4><FileField label="Tambahkan foto kondisi dari petugas" multiple onChange={(files) => readFiles(files, setStaffPhotos)} /><PhotoPreview images={staffPhotos} /></div><div><h4>2. Foto pelanggan</h4><FileField label="Tambahkan foto kondisi dari pelanggan" multiple onChange={(files) => readFiles(files, setCustomerPhotos)} /><PhotoPreview images={customerPhotos} /></div></div>
+      <div><h4>3. Daftar pemeriksaan petugas</h4><div className="checklist-grid">{Object.entries(checklistLabels).map(([key, label]) => <label className="check-item" key={key}><input type="checkbox" checked={checklist[key]} onChange={(event) => setChecklist((current) => ({ ...current, [key]: event.target.checked }))} /><span>{label}</span></label>)}</div></div>
+      {!isBefore && <div className="return-options"><h4>4. Pengembalian dan denda</h4><div className="form-grid three"><label className="field"><span>Cara pengembalian</span><select value={returnMethod} onChange={(event) => setReturnMethod(event.target.value)}><option value="SELF_RETURN">Kembali ke cabang awal</option><option value="STAFF_PICKUP">Diambil petugas</option></select></label><label className="field"><span>Tanggal aktual</span><input type="date" value={actualReturnDate} onChange={(event) => setActualReturnDate(event.target.value)} /></label>{returnMethod === 'STAFF_PICKUP' && <label className="field"><span>Waktu penjemputan</span><input type="time" value={pickupTime} onChange={(event) => setPickupTime(event.target.value)} /></label>}</div>{returnMethod === 'STAFF_PICKUP' && <Field label="Alamat penjemputan" value={pickupAddress} onChange={setPickupAddress} required />}<div className="form-grid two"><label className="field"><span>Jenis kerusakan (opsional)</span><select value={damageType} onChange={(event) => setDamageType(event.target.value)}><option value="">Tidak ada kerusakan</option><option value="BODY">Bodi/kaca</option><option value="TIRE">Ban/velg</option><option value="LIGHT">Lampu</option><option value="ENGINE">Mesin</option><option value="EQUIPMENT">Kelengkapan</option></select></label><Field label="Nominal denda" type="number" value={damageAmount} onChange={setDamageAmount} /></div></div>}
+      <div><h4>{isBefore ? '4' : '5'}. Tanda tangan pelanggan</h4><SignaturePad onChange={setSignature} /></div>
+      <label className="field"><span>Catatan pemeriksaan</span><textarea rows="3" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Tambahkan catatan kondisi..." /></label>
+      <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Batal</button><button className="primary-button" disabled={busy}>{busy ? 'Menyimpan...' : isBefore ? 'Simpan serah terima' : 'Simpan pengembalian'}</button></div>
+    </form>
+  </section></div>;
 }
 
 function SignaturePad({ onChange }) {
@@ -802,7 +1102,7 @@ function ReservationDetailDrawer({ reservation, onClose, onPay, showCustomer = f
   const depositAmount = reservation.depositAmount ?? vehicle.deposit ?? 0;
   const paymentComplete = Boolean(reservation.paidAt) || ['CONFIRMED', 'RENTED', 'COMPLETED'].includes(reservation.status);
 
-  return <div className="drawer-backdrop" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}><aside className="reservation-drawer detail-drawer"><div className="drawer-header"><div><span className="section-label">RESERVATION DETAIL</span><h3>Detail reservasi</h3><p>#{reservation.id}</p></div><button type="button" className="close-button" onClick={onClose}>×</button></div><div className="detail-vehicle"><img src={vehicle.image} alt="" /><div><span className="vehicle-type">{vehicle.type === 'CAR' ? 'MOBIL' : 'MOTOR'}</span><h4>{vehicle.name || 'Kendaraan'}</h4><p>{company.name || '-'} · {branch.name || '-'}</p><StatusBadge value={reservation.status} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">JADWAL PERJALANAN</span><strong>{rentalDays || '-'} hari</strong></div><div className="detail-grid"><DetailItem label="Mulai rental" value={formatDate(reservation.startDate)} /><DetailItem label="Selesai rental" value={formatDate(reservation.endDate)} /><DetailItem label="Dibuat pada" value={formatDateTime(reservation.createdAt)} /><DetailItem label="GPS kendaraan" value={humanStatus(vehicle.gpsStatus || 'READY')} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">LOKASI SERAH TERIMA</span><strong>{isDelivery ? 'Delivery' : 'Pickup cabang'}</strong></div><div className="detail-location"><span className="detail-location-icon">{isDelivery ? '⌖' : '⌂'}</span><div><strong>{isDelivery ? 'Diantar ke alamat customer' : branch.name || 'Cabang rental'}</strong><p>{isDelivery ? reservation.deliveryAddress || 'Alamat belum tersedia' : branch.address || 'Alamat cabang belum tersedia'}</p>{isDelivery && <small>{reservation.recipientPhone ? `Penerima: ${reservation.recipientPhone}` : ''}{reservation.deliveryDistanceKm ? ` · ${reservation.deliveryDistanceKm} km dari cabang` : ''}</small>}{!isDelivery && branch.phone && <small>Telepon cabang: {branch.phone}</small>}</div></div>{isDelivery && reservation.deliveryNotes && <p className="detail-note">Catatan delivery: {reservation.deliveryNotes}</p>}</div>{showCustomer && <div className="detail-section"><div className="detail-section-heading"><span className="section-label">CUSTOMER</span></div><div className="detail-contact"><div className="avatar">{customer.name?.slice(0, 1).toUpperCase() || '?'}</div><div><strong>{customer.name || '-'}</strong><p>{customer.email || '-'}</p><small>{customer.phone || 'Nomor telepon belum tersedia'}</small></div></div></div>}<div className="detail-section"><div className="detail-section-heading"><span className="section-label">RINCIAN PEMBAYARAN</span><strong className={paymentComplete ? 'green-text' : 'yellow-text'}>{paymentComplete ? 'Lunas' : 'Menunggu pembayaran'}</strong></div><div className="detail-pricing"><DetailPrice label={`Sewa kendaraan${rentalDays ? ` · ${rentalDays} hari` : ''}`} value={rentalAmount} /><DetailPrice label="Deposit" value={depositAmount} /><div className="detail-total"><span>Total reservasi</span><strong>{formatCurrency(reservation.totalAmount ?? rentalAmount + depositAmount)}</strong></div></div></div>{reservation.status === 'PENDING_PAYMENT' && reservation.expiresAt && <div className="detail-expiry">Selesaikan pembayaran sebelum <strong>{formatDateTime(reservation.expiresAt)}</strong>.</div>}<div className="detail-actions">{onPay && reservation.status === 'PENDING_PAYMENT' && <button type="button" className="primary-button" onClick={onPay}>Checkout pembayaran</button>}<button type="button" className="secondary-button" onClick={onClose}>Tutup detail</button></div></aside></div>;
+  return <div className="drawer-backdrop" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}><aside className="reservation-drawer detail-drawer"><div className="drawer-header"><div><span className="section-label">DETAIL RESERVASI</span><h3>Detail reservasi</h3><p>#{reservation.id}</p></div><button type="button" className="close-button" onClick={onClose}>×</button></div><div className="detail-vehicle"><img src={vehicleImageSrc(vehicle.image)} onError={onVehicleImageError} alt="" /><div><span className="vehicle-type">{vehicle.type === 'CAR' ? 'MOBIL' : 'MOTOR'}</span><h4>{vehicle.name || 'Kendaraan'}</h4><p>{company.name || '-'} · {branch.name || '-'}</p><StatusBadge value={reservation.status} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">JADWAL PERJALANAN</span><strong>{rentalDays || '-'} hari</strong></div><div className="detail-grid"><DetailItem label="Mulai rental" value={formatDate(reservation.startDate)} /><DetailItem label="Selesai rental" value={formatDate(reservation.endDate)} /><DetailItem label="Dibuat pada" value={formatDateTime(reservation.createdAt)} /><DetailItem label="GPS kendaraan" value={humanStatus(vehicle.gpsStatus || 'READY')} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">LOKASI SERAH TERIMA</span><strong>{isDelivery ? 'Antar ke lokasi' : 'Ambil di cabang'}</strong></div><div className="detail-location"><span className="detail-location-icon">{isDelivery ? '⌖' : '⌂'}</span><div><strong>{isDelivery ? 'Diantar ke alamat pelanggan' : branch.name || 'Cabang rental'}</strong><p>{isDelivery ? reservation.deliveryAddress || 'Alamat belum tersedia' : branch.address || 'Alamat cabang belum tersedia'}</p>{isDelivery && <small>{reservation.recipientPhone ? `Penerima: ${reservation.recipientPhone}` : ''}{reservation.deliveryDistanceKm ? ` · ${reservation.deliveryDistanceKm} km dari cabang` : ''}</small>}{!isDelivery && branch.phone && <small>Telepon cabang: {branch.phone}</small>}</div></div>{isDelivery && reservation.deliveryNotes && <p className="detail-note">Catatan antar: {reservation.deliveryNotes}</p>}</div>{showCustomer && <div className="detail-section"><div className="detail-section-heading"><span className="section-label">PELANGGAN</span></div><div className="detail-contact"><div className="avatar">{customer.name?.slice(0, 1).toUpperCase() || '?'}</div><div><strong>{customer.name || '-'}</strong><p>{customer.email || '-'}</p><small>{customer.phone || 'Nomor telepon belum tersedia'}</small></div></div></div>}<div className="detail-section"><div className="detail-section-heading"><span className="section-label">RINCIAN PEMBAYARAN</span><strong className={paymentComplete ? 'green-text' : 'yellow-text'}>{paymentComplete ? 'Lunas' : 'Menunggu pembayaran'}</strong></div><div className="detail-pricing"><DetailPrice label={`Sewa kendaraan${rentalDays ? ` · ${rentalDays} hari` : ''}`} value={rentalAmount} /><DetailPrice label="Deposit" value={depositAmount} /><div className="detail-total"><span>Total reservasi</span><strong>{formatCurrency(reservation.totalAmount ?? rentalAmount + depositAmount)}</strong></div></div></div>{reservation.status === 'PENDING_PAYMENT' && reservation.expiresAt && <div className="detail-expiry">Selesaikan pembayaran sebelum <strong>{formatDateTime(reservation.expiresAt)}</strong>.</div>}{onPay && reservation.status === 'PENDING_PAYMENT' && <div className="detail-actions"><button type="button" className="primary-button" onClick={onPay}>Lanjutkan pembayaran</button></div>}</aside></div>;
 }
 
 function DetailDrawerShell({ eyebrow, title, subtitle, onClose, children }) {
@@ -810,13 +1110,13 @@ function DetailDrawerShell({ eyebrow, title, subtitle, onClose, children }) {
 }
 
 function CustomerDetailDrawer({ customer, onClose }) {
-  return <DetailDrawerShell eyebrow="CUSTOMER DETAIL" title="Detail customer" subtitle={`#${customer.id}`} onClose={onClose}><div className="detail-profile-hero"><div className="detail-avatar-large">{customer.name?.slice(0, 1).toUpperCase() || '?'}</div><div><h4>{customer.name || '-'}</h4><p>{customer.email || '-'}</p><StatusBadge value={customer.verificationStatus} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">INFORMASI KONTAK</span></div><div className="detail-grid"><DetailItem label="Nomor telepon" value={customer.phone} /><DetailItem label="Bergabung sejak" value={formatDate(customer.createdAt)} /><div className="detail-item detail-item-wide"><span>Alamat</span><strong>{customer.address || '-'}</strong></div></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">DOKUMEN VERIFIKASI</span><StatusBadge value={customer.verificationStatus} /></div><div className="detail-document-grid"><DetailDocument label="KTP" value={customer.ktpNumber} file={customer.ktpDocument} /><DetailDocument label="SIM" value={customer.simNumber} file={customer.simDocument} /></div></div></DetailDrawerShell>;
+  return <DetailDrawerShell eyebrow="DETAIL PELANGGAN" title="Detail pelanggan" subtitle={`#${customer.id}`} onClose={onClose}><div className="detail-profile-hero"><div className="detail-avatar-large">{customer.name?.slice(0, 1).toUpperCase() || '?'}</div><div><h4>{customer.name || '-'}</h4><p>{customer.email || '-'}</p><StatusBadge value={customer.verificationStatus} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">INFORMASI KONTAK</span></div><div className="detail-grid"><DetailItem label="Nomor telepon" value={customer.phone} /><DetailItem label="Bergabung sejak" value={formatDate(customer.createdAt)} /><div className="detail-item detail-item-wide"><span>Alamat</span><strong>{customer.address || '-'}</strong></div></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">DOKUMEN VERIFIKASI</span><StatusBadge value={customer.verificationStatus} /></div><div className="detail-document-grid"><DetailDocument label="KTP" value={customer.ktpNumber} file={customer.ktpDocument} /><DetailDocument label="SIM" value={customer.simNumber} file={customer.simDocument} /></div></div></DetailDrawerShell>;
 }
 
 function CompanyDetailDrawer({ company, onClose }) {
   const branches = company.branches || [];
   const gpsActive = company.gpsAgreementStatus === 'ACTIVE' && company.gpsTrackingAllowed;
-  return <DetailDrawerShell eyebrow="RENTAL COMPANY DETAIL" title="Detail perusahaan rental" subtitle={`#${company.id}`} onClose={onClose}><div className="detail-company-hero"><div className="company-symbol">{company.name?.slice(0, 1) || 'R'}</div><div><h4>{company.name || '-'}</h4><p>{company.legalName || 'Badan usaha belum tersedia'}</p><StatusBadge value={company.status} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">PROFIL PERUSAHAAN</span></div><div className="detail-grid"><DetailItem label="Email" value={company.email} /><DetailItem label="Telepon" value={company.phone} /><DetailItem label="Radius delivery" value={`${company.deliveryRadiusKm || '-'} km`} /><DetailItem label="Jumlah cabang" value={`${branches.length} cabang`} /><div className="detail-item detail-item-wide"><span>Deskripsi</span><strong>{company.description || '-'}</strong></div></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">STATUS GPS & AGREEMENT</span><strong className={gpsActive ? 'green-text' : 'red-text'}>{gpsActive ? 'Aktif' : 'Belum aktif'}</strong></div><div className="detail-location"><span className="detail-location-icon">⌁</span><div><strong>GPS tracking {gpsActive ? 'diizinkan' : 'belum diizinkan'}</strong><p>{company.gpsAgreementStatus ? `Status agreement: ${humanStatus(company.gpsAgreementStatus)}` : 'Belum ada agreement GPS aktif.'}</p></div></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">DAFTAR CABANG</span><strong>{branches.length} cabang</strong></div><div className="detail-branch-list">{branches.length ? branches.map((branch) => <div className="detail-branch" key={branch.id}><span className="detail-location-icon">⌖</span><div><strong>{branch.name}</strong><p>{branch.address || '-'}</p>{branch.phone && <small>{branch.phone}</small>}</div></div>) : <p className="helper-text">Belum ada cabang terdaftar.</p>}</div></div></DetailDrawerShell>;
+  return <DetailDrawerShell eyebrow="DETAIL PERUSAHAAN RENTAL" title="Detail perusahaan rental" subtitle={`#${company.id}`} onClose={onClose}><div className="detail-company-hero"><div className="company-symbol">{company.name?.slice(0, 1) || 'R'}</div><div><h4>{company.name || '-'}</h4><p>{company.legalName || 'Badan usaha belum tersedia'}</p><StatusBadge value={company.status} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">PROFIL PERUSAHAAN</span></div><div className="detail-grid"><DetailItem label="Email" value={company.email} /><DetailItem label="Telepon" value={company.phone} /><DetailItem label="Radius antar" value={`${company.deliveryRadiusKm || '-'} km`} /><DetailItem label="Jumlah cabang" value={`${branches.length} cabang`} /><div className="detail-item detail-item-wide"><span>Deskripsi</span><strong>{company.description || '-'}</strong></div></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">STATUS GPS DAN MOU</span><strong className={gpsActive ? 'green-text' : 'red-text'}>{gpsActive ? 'Aktif' : 'Belum aktif'}</strong></div><div className="detail-location"><span className="detail-location-icon">⌁</span><div><strong>Pelacakan GPS {gpsActive ? 'diizinkan' : 'belum diizinkan'}</strong><p>{company.gpsAgreementStatus ? `Status MoU: ${humanStatus(company.gpsAgreementStatus)}` : 'Belum ada MoU GPS aktif.'}</p></div></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">DAFTAR CABANG</span><strong>{branches.length} cabang</strong></div><div className="detail-branch-list">{branches.length ? branches.map((branch) => <div className="detail-branch" key={branch.id}><span className="detail-location-icon">⌖</span><div><strong>{branch.name}</strong><p>{branch.address || '-'}</p>{branch.phone && <small>{branch.phone}</small>}</div></div>) : <p className="helper-text">Belum ada cabang terdaftar.</p>}</div></div></DetailDrawerShell>;
 }
 
 function GpsAgreementDetailDrawer({ agreement, onClose, onStatusChange }) {
@@ -825,13 +1125,13 @@ function GpsAgreementDetailDrawer({ agreement, onClose, onStatusChange }) {
   const canTrack = nextStatus === 'ACTIVE';
   const save = () => onStatusChange(agreement, nextStatus, canTrack && gpsTrackingAllowed);
 
-  return <DetailDrawerShell eyebrow="GPS AGREEMENT DETAIL" title="Detail MoU GPS" subtitle={`#${agreement.id}`} onClose={onClose}><div className="detail-company-hero"><div className="company-symbol">{agreement.companyName?.slice(0, 1) || 'R'}</div><div><h4>{agreement.companyName || 'Perusahaan belum tersedia'}</h4><p>{agreement.agreementNumber || 'Nomor agreement belum tersedia'}</p><StatusBadge value={agreement.status} label={humanAgreementStatus(agreement.status)} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">INFORMASI AGREEMENT</span><strong className={agreement.gpsTrackingAllowed ? 'green-text' : 'red-text'}>{agreement.gpsTrackingAllowed ? 'GPS diizinkan' : 'GPS tidak diizinkan'}</strong></div><div className="detail-grid"><DetailItem label="Status" value={humanAgreementStatus(agreement.status)} /><DetailItem label="Ditandatangani" value={formatDate(agreement.signedAt)} /><DetailItem label="Berlaku sampai" value={formatDate(agreement.expiresAt)} /><DetailItem label="Diperbarui" value={formatDateTime(agreement.updatedAt)} /><div className="detail-item detail-item-wide"><span>Dokumen</span><strong>{agreement.documentPath ? 'Dokumen tersedia untuk diunduh' : 'Dokumen MoU belum dilampirkan'}</strong></div><div className="detail-item detail-item-wide"><span>Catatan</span><strong>{agreement.notes || 'Tidak ada catatan.'}</strong></div></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">PERUBAHAN STATUS</span></div><div className="agreement-control-box"><label className="field"><span>Status agreement</span><select value={nextStatus} onChange={(event) => setNextStatus(event.target.value)}>{Object.keys(agreementStatusLabels).map((status) => <option key={status} value={status}>{agreementStatusLabels[status]}</option>)}</select></label><label className="agreement-toggle"><input type="checkbox" checked={canTrack && gpsTrackingAllowed} disabled={!canTrack} onChange={(event) => setGpsTrackingAllowed(event.target.checked)} /> Izinkan GPS tracking untuk agreement aktif</label>{!canTrack && <small className="helper-text">GPS otomatis nonaktif selama status agreement belum Aktif.</small>}<button type="button" className="primary-button" onClick={save}>Simpan perubahan</button></div></div></DetailDrawerShell>;
+  return <DetailDrawerShell eyebrow="DETAIL MOU GPS" title="Detail MoU GPS" subtitle={`#${agreement.id}`} onClose={onClose}><div className="detail-company-hero"><div className="company-symbol">{agreement.companyName?.slice(0, 1) || 'R'}</div><div><h4>{agreement.companyName || 'Perusahaan belum tersedia'}</h4><p>{agreement.agreementNumber || 'Nomor MoU belum tersedia'}</p><StatusBadge value={agreement.status} label={humanAgreementStatus(agreement.status)} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">INFORMASI MOU</span><strong className={agreement.gpsTrackingAllowed ? 'green-text' : 'red-text'}>{agreement.gpsTrackingAllowed ? 'GPS diizinkan' : 'GPS tidak diizinkan'}</strong></div><div className="detail-grid"><DetailItem label="Status" value={humanAgreementStatus(agreement.status)} /><DetailItem label="Ditandatangani" value={formatDate(agreement.signedAt)} /><DetailItem label="Berlaku sampai" value={formatDate(agreement.expiresAt)} /><DetailItem label="Diperbarui" value={formatDateTime(agreement.updatedAt)} /><div className="detail-item detail-item-wide"><span>Dokumen</span><strong>{agreement.documentPath ? 'Dokumen tersedia untuk diunduh' : 'Dokumen MoU belum dilampirkan'}</strong></div><div className="detail-item detail-item-wide"><span>Catatan</span><strong>{agreement.notes || 'Tidak ada catatan.'}</strong></div></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">PERUBAHAN STATUS</span></div><div className="agreement-control-box"><label className="field"><span>Status MoU</span><select value={nextStatus} onChange={(event) => setNextStatus(event.target.value)}>{Object.keys(agreementStatusLabels).map((status) => <option key={status} value={status}>{agreementStatusLabels[status]}</option>)}</select></label><label className="agreement-toggle"><input type="checkbox" checked={canTrack && gpsTrackingAllowed} disabled={!canTrack} onChange={(event) => setGpsTrackingAllowed(event.target.checked)} /> Izinkan pelacakan GPS untuk MoU aktif</label>{!canTrack && <small className="helper-text">GPS otomatis nonaktif selama status MoU belum Aktif.</small>}<button type="button" className="primary-button" onClick={save}>Simpan perubahan</button></div></div></DetailDrawerShell>;
 }
 
-function FleetDetailDrawer({ vehicle, onClose }) {
+function FleetDetailDrawer({ vehicle, onClose, actions, gpsCode }) {
   const branch = vehicle.branch || {};
   const company = vehicle.company || {};
-  return <DetailDrawerShell eyebrow="FLEET DETAIL" title="Detail armada" subtitle={`#${vehicle.id}`} onClose={onClose}><div className="detail-vehicle"><img src={vehicle.image} alt="" /><div><span className="vehicle-type">{vehicle.type === 'CAR' ? 'MOBIL' : 'MOTOR'}</span><h4>{vehicle.name || '-'}</h4><p>{company.name || '-'} · {branch.name || '-'}</p><StatusBadge value={vehicle.status} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">SPESIFIKASI KENDARAAN</span></div><div className="detail-grid"><DetailItem label="Nomor polisi" value={vehicle.plateNumber} /><DetailItem label="Tahun" value={vehicle.year} /><DetailItem label="Transmisi" value={vehicle.transmission} /><DetailItem label="Kapasitas" value={vehicle.seats ? `${vehicle.seats} kursi` : '-'} /><DetailItem label="Harga per hari" value={formatCurrency(vehicle.pricePerDay)} /><DetailItem label="Deposit" value={formatCurrency(vehicle.deposit)} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">STATUS GPS</span><strong className={vehicle.gpsStatus === 'READY' ? 'green-text' : 'red-text'}>{humanStatus(vehicle.gpsStatus)}</strong></div><div className="detail-location"><span className="detail-location-icon">⌁</span><div><strong>{vehicle.gpsDeviceId || 'Perangkat GPS belum dipetakan'}</strong><p>{vehicle.gpsStatus === 'READY' ? 'Perangkat siap digunakan untuk tracking.' : 'Kendaraan belum siap untuk reservasi atau handover.'}</p></div></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">LOKASI ARMADA</span></div><div className="detail-location"><span className="detail-location-icon">⌖</span><div><strong>{branch.name || 'Cabang belum tersedia'}</strong><p>{branch.address || '-'}</p>{branch.phone && <small>{branch.phone}</small>}</div></div></div></DetailDrawerShell>;
+  return <DetailDrawerShell eyebrow="DETAIL ARMADA" title="Detail armada" subtitle={`#${vehicle.id}`} onClose={onClose}><div className="detail-vehicle"><img src={vehicleImageSrc(vehicle.image)} onError={onVehicleImageError} alt="" /><div><span className="vehicle-type">{vehicle.type === 'CAR' ? 'MOBIL' : 'MOTOR'}</span><h4>{vehicle.name || '-'}</h4><p>{company.name || '-'} · {branch.name || '-'}</p><StatusBadge value={vehicle.status} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">SPESIFIKASI KENDARAAN</span></div><div className="detail-grid"><DetailItem label="Nomor polisi" value={vehicle.plateNumber} /><DetailItem label="Tahun" value={vehicle.year} /><DetailItem label="Transmisi" value={humanTransmission(vehicle.transmission)} /><DetailItem label="Kapasitas" value={vehicle.seats ? `${vehicle.seats} kursi` : '-'} /><DetailItem label="Harga per hari" value={formatCurrency(vehicle.pricePerDay)} /><DetailItem label="Deposit" value={formatCurrency(vehicle.deposit)} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">STATUS GPS</span><strong className={vehicle.gpsStatus === 'READY' ? 'green-text' : 'red-text'}>{humanStatus(vehicle.gpsStatus)}</strong></div><div className="detail-location"><span className="detail-location-icon">⌁</span><div><strong>{gpsCode || (vehicle.gpsDeviceId ? 'Perangkat GPS terpasang' : 'Perangkat GPS belum dipasang')}</strong><p>{vehicle.gpsStatus === 'READY' ? 'Perangkat siap digunakan untuk pelacakan.' : 'Kendaraan belum siap untuk reservasi atau serah terima.'}</p></div></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">LOKASI ARMADA</span></div><div className="detail-location"><span className="detail-location-icon">⌖</span><div><strong>{branch.name || 'Cabang belum tersedia'}</strong><p>{branch.address || '-'}</p>{branch.phone && <small>{branch.phone}</small>}</div></div></div>{actions}</DetailDrawerShell>;
 }
 
 function RentalDetailDrawer({ rental, onClose }) {
@@ -840,18 +1140,22 @@ function RentalDetailDrawer({ rental, onClose }) {
   const company = rental.company || vehicle.company || {};
   const customer = rental.customer || {};
   const reservation = rental.reservation || {};
-  const returnMethod = rental.returnMethod === 'STAFF_PICKUP' ? 'Diambil staff' : rental.returnMethod === 'SELF_RETURN' ? 'Kembali ke cabang' : '-';
-  return <DetailDrawerShell eyebrow="RENTAL DETAIL" title="Detail rental berjalan" subtitle={`#${rental.id}`} onClose={onClose}><div className="detail-vehicle"><img src={vehicle.image} alt="" /><div><span className="vehicle-type">{vehicle.type === 'CAR' ? 'MOBIL' : 'MOTOR'}</span><h4>{vehicle.name || '-'}</h4><p>{company.name || '-'} · {branch.name || '-'}</p><StatusBadge value={rental.status} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">CUSTOMER</span></div><div className="detail-contact"><div className="avatar">{customer.name?.slice(0, 1).toUpperCase() || '?'}</div><div><strong>{customer.name || '-'}</strong><p>{customer.email || '-'}</p><small>{customer.phone || 'Nomor telepon belum tersedia'}</small></div></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">LINIMASA RENTAL</span></div><div className="detail-grid"><DetailItem label="Mulai rental" value={formatDate(rental.startDate)} /><DetailItem label="Selesai rental" value={formatDate(rental.endDate)} /><DetailItem label="Handover" value={formatDateTime(rental.handoverAt)} /><DetailItem label="Dikembalikan" value={formatDateTime(rental.returnedAt)} /><DetailItem label="Metode return" value={returnMethod} /><DetailItem label="Selesai pada" value={formatDateTime(rental.completedAt)} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">PEMBAYARAN & REFUND</span></div><div className="detail-pricing">{reservation.rentalAmount !== undefined && <DetailPrice label="Biaya sewa" value={reservation.rentalAmount} />}{reservation.depositAmount !== undefined && <DetailPrice label="Deposit" value={reservation.depositAmount} />}{reservation.totalAmount !== undefined && <div className="detail-total"><span>Total reservasi</span><strong>{formatCurrency(reservation.totalAmount)}</strong></div>}{rental.fine && <DetailPrice label="Denda" value={rental.fine.amount} />}{rental.refund && <DetailPrice label="Refund" value={rental.refund.amount} />}</div>{rental.fine?.damageItems?.length > 0 && <p className="detail-note">Item kerusakan: {rental.fine.damageItems.map((item) => typeof item === 'string' ? item : (item.label || item.name || item.description || item.type || 'Kerusakan')).join(', ')}</p>}</div>{rental.latestLocation && <div className="detail-section"><div className="detail-section-heading"><span className="section-label">LOKASI TERAKHIR</span><strong className="green-text">Live telemetry</strong></div><div className="detail-location"><span className="detail-location-icon">⌁</span><div><strong>{rental.latestLocation.latitude.toFixed(4)}, {rental.latestLocation.longitude.toFixed(4)}</strong><p>Kecepatan {rental.latestLocation.speed || 0} km/jam</p><small>Update {formatDateTime(rental.latestLocation.recordedAt)}</small></div></div></div>}</DetailDrawerShell>;
+  const returnMethod = rental.returnMethod === 'STAFF_PICKUP' ? 'Diambil petugas' : rental.returnMethod === 'SELF_RETURN' ? 'Kembali ke cabang' : '-';
+  return <DetailDrawerShell eyebrow="DETAIL RENTAL" title="Detail rental berjalan" subtitle={`#${rental.id}`} onClose={onClose}><div className="detail-vehicle"><img src={vehicleImageSrc(vehicle.image)} onError={onVehicleImageError} alt="" /><div><span className="vehicle-type">{vehicle.type === 'CAR' ? 'MOBIL' : 'MOTOR'}</span><h4>{vehicle.name || '-'}</h4><p>{company.name || '-'} · {branch.name || '-'}</p><StatusBadge value={rental.status} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">PELANGGAN</span></div><div className="detail-contact"><div className="avatar">{customer.name?.slice(0, 1).toUpperCase() || '?'}</div><div><strong>{customer.name || '-'}</strong><p>{customer.email || '-'}</p><small>{customer.phone || 'Nomor telepon belum tersedia'}</small></div></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">LINIMASA RENTAL</span></div><div className="detail-grid"><DetailItem label="Mulai rental" value={formatDate(rental.startDate)} /><DetailItem label="Selesai rental" value={formatDate(rental.endDate)} /><DetailItem label="Serah terima" value={formatDateTime(rental.handoverAt)} /><DetailItem label="Dikembalikan" value={formatDateTime(rental.returnedAt)} /><DetailItem label="Cara pengembalian" value={returnMethod} /><DetailItem label="Selesai pada" value={formatDateTime(rental.completedAt)} /></div></div><div className="detail-section"><div className="detail-section-heading"><span className="section-label">PEMBAYARAN DAN PENGEMBALIAN DANA</span></div><div className="detail-pricing">{reservation.rentalAmount !== undefined && <DetailPrice label="Biaya sewa" value={reservation.rentalAmount} />}{reservation.depositAmount !== undefined && <DetailPrice label="Deposit" value={reservation.depositAmount} />}{reservation.totalAmount !== undefined && <div className="detail-total"><span>Total reservasi</span><strong>{formatCurrency(reservation.totalAmount)}</strong></div>}{rental.fine && <DetailPrice label="Denda" value={rental.fine.amount} />}{rental.refund && <DetailPrice label="Pengembalian dana" value={rental.refund.amount} />}</div>{rental.fine?.damageItems?.length > 0 && <p className="detail-note">Item kerusakan: {rental.fine.damageItems.map((item) => typeof item === 'string' ? item : (item.label || item.name || item.description || item.type || 'Kerusakan')).join(', ')}</p>}</div>{rental.latestLocation && <div className="detail-section"><div className="detail-section-heading"><span className="section-label">LOKASI TERAKHIR</span><strong className="green-text">Data pelacakan terbaru</strong></div><div className="detail-location"><span className="detail-location-icon">⌁</span><div><strong>{rental.latestLocation.latitude.toFixed(4)}, {rental.latestLocation.longitude.toFixed(4)}</strong><p>Kecepatan {rental.latestLocation.speed || 0} km/jam</p><small>Diperbarui {formatDateTime(rental.latestLocation.recordedAt)}</small></div></div></div>}</DetailDrawerShell>;
 }
 
 function DetailItem({ label, value }) { return <div className="detail-item"><span>{label}</span><strong>{value || '-'}</strong></div>; }
 function DetailPrice({ label, value }) { return <div className="detail-price"><span>{label}</span><strong>{formatCurrency(value)}</strong></div>; }
 function DetailDocument({ label, value, file }) { return <div className="detail-document"><span className="detail-document-icon">▤</span><div><strong>{label}</strong><p>{value || 'Nomor belum tersedia'}</p><small>{file || 'Dokumen belum tersedia'}</small></div></div>; }
 
-function ReservationRow({ reservation, action, onDetail }) {
+function ReservationRow({ reservation, action, onDetail, calendarInfo }) {
   const openDetail = () => onDetail?.(reservation);
   const handleClick = (event) => { if (!event.target.closest('button')) openDetail(); };
-  return <div className={`data-row reservation-row ${onDetail ? 'is-clickable' : ''}`} onClick={handleClick} onKeyDown={(event) => { if (hasInteractiveTarget(event)) return; if ((event.key === 'Enter' || event.key === ' ') && onDetail) { event.preventDefault(); openDetail(); } }} role={onDetail ? 'button' : undefined} tabIndex={onDetail ? 0 : undefined}><div className="row-main"><div className="vehicle-avatar"><img src={reservation.vehicle?.image} alt="" /></div><div><strong>{reservation.vehicle?.name}</strong><span>{reservation.company?.name || reservation.vehicle?.company?.name} · {reservation.branch?.name || reservation.vehicle?.branch?.name}</span><small>{formatDate(reservation.startDate)}—{formatDate(reservation.endDate)} · {reservation.pickupMode === 'DELIVERY' ? 'Delivery' : 'Pickup cabang'}</small></div></div><div className="row-side"><strong>{formatCurrency(reservation.totalAmount)}</strong><StatusBadge value={reservation.status} />{reservation.cancellation && <small>Refund {formatCurrency(reservation.cancellation.refundAmount)} · {humanStatus(reservation.cancellation.refundStatus)}<br />{reservation.cancellation.reason}<br />Bukti: {reservation.cancellation.id}</small>}{onDetail && <button type="button" className="small-button detail-button" onClick={openDetail}>Lihat detail</button>}{action}</div></div>;
+  return <div className={`data-row reservation-row ${onDetail ? 'is-clickable' : ''} ${calendarInfo ? 'has-calendar-info' : ''}`} onClick={handleClick} onKeyDown={(event) => { if (hasInteractiveTarget(event)) return; if ((event.key === 'Enter' || event.key === ' ') && onDetail) { event.preventDefault(); openDetail(); } }} role={onDetail ? 'button' : undefined} tabIndex={onDetail ? 0 : undefined}>
+    <div className="row-main"><div className="vehicle-avatar"><img src={vehicleImageSrc(reservation.vehicle?.image)} onError={onVehicleImageError} alt="" /></div><div><strong>{reservation.vehicle?.name}</strong><span>{reservation.company?.name || reservation.vehicle?.company?.name} · {reservation.branch?.name || reservation.vehicle?.branch?.name}</span><small>{calendarInfo ? 'Jadwal: ' : ''}{formatDate(reservation.startDate)}—{formatDate(reservation.endDate)} · {reservation.pickupMode === 'DELIVERY' ? 'Antar ke lokasi' : 'Ambil di cabang'}</small></div></div>
+    <div className="row-side"><strong>{formatCurrency(reservation.totalAmount)}</strong><StatusBadge value={calendarInfo?.status?.value || reservation.status} label={calendarInfo?.status?.label} />{reservation.cancellation && <small>Pengembalian dana {formatCurrency(reservation.cancellation.refundAmount)} · {humanStatus(reservation.cancellation.refundStatus)}<br />{reservation.cancellation.reason}<br />Bukti: {reservation.cancellation.id}</small>}{onDetail && <button type="button" className="small-button detail-button" onClick={openDetail}>Lihat detail</button>}{action}</div>
+    {calendarInfo && <div className="reservation-calendar-info">{calendarInfo.labels.length > 0 && <div className="reservation-activity-labels">{calendarInfo.labels.map((item, index) => <span className={`reservation-activity-label ${item.kind}`} key={`${item.text}-${index}`}>{item.text}</span>)}</div>}<p><strong>Kondisi tercatat:</strong> {calendarInfo.summary}</p></div>}
+  </div>;
 }
 
 function ReservationMini({ reservation }) { return <div className="mini-row"><span className="mini-index">{reservation.vehicle?.name?.slice(0, 1)}</span><div><strong>{reservation.vehicle?.name}</strong><small>{reservation.customer?.name} · {formatDateTime(reservation.createdAt)}</small></div><StatusBadge value={reservation.status} /></div>; }

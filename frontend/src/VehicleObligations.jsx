@@ -1,0 +1,45 @@
+import { useEffect, useState } from 'react';
+import { api, formatCurrency, formatDate, todayString } from './api.js';
+import { ScheduleCalendar } from './OperationsSchedule.jsx';
+import { BusinessDialog } from './BusinessPages.jsx';
+
+const categories = { TAX: 'Pajak kendaraan', STNK: 'Perpanjangan STNK', INSURANCE: 'Asuransi', OTHER: 'Lainnya' };
+export default function VehicleObligations({ fleet, onNotify }) {
+  const [items, setItems] = useState([]);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [section, setSection] = useState('LIST');
+  const [filter, setFilter] = useState('ALL');
+  const [date, setDate] = useState('');
+  const [month, setMonth] = useState(todayString().slice(0,7));
+  const [calendar, setCalendar] = useState(true);
+  const [paying, setPaying] = useState(null);
+  const [paidDate, setPaidDate] = useState(todayString());
+  const [form, setForm] = useState({ vehicleId:'', category:'TAX', title:'', dueDate:todayString(), amount:'', notes:'' });
+  const load = async () => { setLoading(true); try { setItems((await api('/vehicle-obligations')).obligations); setError(''); } catch (err) { setError(err.message); } finally { setLoading(false); } };
+  useEffect(() => { load(); }, []);
+  const update = (key,value) => setForm((current) => ({...current,[key]:value}));
+  const status = (item) => item.status === 'PENDING' && item.dueDate < todayString() ? 'OVERDUE' : item.status;
+  const filters = [{key:'ALL',label:'Semua'},{key:'PENDING',label:'Belum dibayar'},{key:'OVERDUE',label:'Lewat jatuh tempo'},{key:'PAID',label:'Sudah dibayar'},{key:'CANCELLED',label:'Dibatalkan'}];
+  const statusItems = filter === 'ALL' ? items : items.filter((item) => status(item) === filter);
+  const shown = statusItems.filter((item) => !date || item.dueDate === date);
+  const save = async (event) => { event.preventDefault(); if (busy) return; setBusy(true); try { await api('/vehicle-obligations',{method:'POST',body:JSON.stringify({...form,amount:Number(form.amount)})}); await load(); setForm({vehicleId:'',category:'TAX',title:'',dueDate:todayString(),amount:'',notes:''}); setSection('LIST'); onNotify('success','Kewajiban kendaraan berhasil dicatat.'); } catch(err) { setError(err.message); } finally { setBusy(false); } };
+  const finish = async (item,nextStatus) => { if (busy) return; setBusy(true); try { await api('/vehicle-obligations/'+item.id,{method:'PATCH',body:JSON.stringify({status:nextStatus,paidDate})}); setPaying(null); await load(); onNotify('success',nextStatus === 'PAID' ? 'Pembayaran berhasil dicatat.' : 'Catatan berhasil dibatalkan.'); } catch(err) { setError(err.message); } finally { setBusy(false); } };
+  return <div className="page-stack">
+    <div className="section-intro"><div><span className="section-label">ADMINISTRASI ARMADA</span><h2>Pajak & dokumen kendaraan</h2><p>Catat jatuh tempo pajak, perpanjangan STNK, asuransi, dan kewajiban lainnya.</p></div></div>
+    <div className="category-tabs category-tabs--split" role="tablist" aria-label="Administrasi kendaraan">{[{key:'LIST',name:'Daftar kewajiban',text:'Jatuh tempo dan riwayat',icon:'▤'},{key:'NEW',name:'Tambah kewajiban',text:'Catat kewajiban kendaraan',icon:'＋'}].map((x)=><button key={x.key} type="button" role="tab" aria-selected={section===x.key} className={`category-tab ${section===x.key?'active':''}`} onClick={()=>{setSection(x.key);setError('');}}><span className="category-tab-icon">{x.icon}</span><span className="category-tab-copy"><strong>{x.name}</strong><small>{x.text}</small></span>{x.key==='LIST'&&<b>{items.length}</b>}</button>)}</div>
+    {error && <div className="notice danger" role="alert">{error} <button type="button" className="small-button" onClick={load}>Muat ulang</button></div>}
+    {section==='NEW' ? <div className="panel maintenance-form-panel"><h3>Tambah kewajiban kendaraan</h3><form className="stack-form" onSubmit={save}>
+      <label className="field"><span>Kendaraan</span><select required value={form.vehicleId} onChange={e=>update('vehicleId',e.target.value)}><option value="">Pilih kendaraan</option>{fleet.map(v=><option value={v.id} key={v.id}>{v.name} · {v.plateNumber} · {v.company?.name}</option>)}</select></label>
+      <label className="field"><span>Jenis kewajiban</span><select value={form.category} onChange={e=>update('category',e.target.value)}>{Object.entries(categories).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+      <label className="field"><span>Nama kewajiban</span><input required maxLength="200" placeholder="Contoh: Pajak tahunan" value={form.title} onChange={e=>update('title',e.target.value)} /></label>
+      <div className="form-grid two"><label className="field"><span>Jatuh tempo</span><input required type="date" value={form.dueDate} onChange={e=>update('dueDate',e.target.value)} /></label><label className="field"><span>Nominal (Rp)</span><input required type="number" min="0" step="1" value={form.amount} onChange={e=>update('amount',e.target.value)} /></label></div>
+      <label className="field"><span>Catatan (opsional)</span><textarea maxLength="1000" value={form.notes} onChange={e=>update('notes',e.target.value)} /></label><p className="helper-text">Ini adalah pencatatan. Pembayaran dilakukan melalui layanan yang sesuai di luar aplikasi.</p><button className="primary-button" disabled={busy}>{busy?'Menyimpan...':'Simpan catatan'}</button></form></div> : <>
+      <div className="schedule-toolbar"><div className="category-filters" role="tablist" aria-label="Status kewajiban">{filters.map(x=><button type="button" role="tab" aria-selected={filter===x.key} className={`category-filter ${filter===x.key?'active':''}`} key={x.key} onClick={()=>setFilter(x.key)}><span>{x.label}</span><strong>{x.key==='ALL'?items.length:items.filter(i=>status(i)===x.key).length}</strong></button>)}</div><button type="button" className="secondary-button schedule-calendar-toggle" onClick={()=>setCalendar(!calendar)}>{calendar?'Tutup kalender':'Lihat kalender'}</button></div>
+      <div className={`schedule-content ${calendar?'has-calendar':''}`}><div className="panel"><div className="panel-heading"><div><span className="section-label">DAFTAR KEWAJIBAN</span><h3>{date?`Jatuh tempo ${formatDate(date+'T12:00:00+08:00')}`:'Semua tanggal'}</h3><p className="helper-text">Status dibayar berdasarkan catatan pengelola.</p></div>{date&&<button type="button" className="small-button" onClick={()=>setDate('')}>Semua tanggal</button>}</div>
+      {loading?<p>Memuat data...</p>:!shown.length?<div className="empty-state"><span>◌</span><strong>Belum ada kewajiban di pilihan ini</strong><p>Tambahkan catatan atau pilih tanggal dan status lain.</p></div>:shown.map(item=>{const vehicle=fleet.find(v=>v.id===item.vehicleId);const s=status(item);return <div className="maintenance-row" key={item.id}><span className="task-icon">▤</span><div><strong>{item.title}</strong><span>{vehicle?.name || 'Kendaraan'} · {vehicle?.plateNumber || '-'} · {categories[item.category]}</span><small>Jatuh tempo {formatDate(item.dueDate+'T12:00:00+08:00')} · {formatCurrency(item.amount)}{item.paidDate?` · Dibayar ${formatDate(item.paidDate+'T12:00:00+08:00')}`:''}</small>{item.notes&&<small>{item.notes}</small>}</div><div className="row-side"><span className={`status-badge ${s==='PAID'?'success':s==='OVERDUE'?'warning':'neutral'}`}><i />{filters.find(x=>x.key===s)?.label}</span>{item.status==='PENDING'&&<div className="inline-actions"><button type="button" className="small-button primary" onClick={()=>{setPaidDate(todayString());setPaying(item);}}>Catat pembayaran</button><button type="button" className="small-button danger" disabled={busy} onClick={()=>{if(window.confirm('Batalkan catatan kewajiban ini?'))finish(item,'CANCELLED');}}>Batalkan</button></div>}</div></div>})}</div>
+      {calendar&&<ScheduleCalendar month={month} setMonth={setMonth} selected={date} onSelect={d=>setDate(d===date?'':d)} entries={statusItems.map(item=>({day:item.dueDate}))} entryLabel="kewajiban" calendarLabel="Kalender jatuh tempo" hint="Angka menunjukkan jumlah kewajiban berdasarkan tanggal jatuh tempo." />}</div></>}
+    {paying&&<BusinessDialog title="Catat pembayaran" busy={busy} onClose={()=>{setError('');setPaying(null);}}>{error&&<div className="notice danger" role="alert">{error}</div>}<p>{paying.title} · {formatCurrency(paying.amount)}</p><form className="stack-form" onSubmit={e=>{e.preventDefault();finish(paying,'PAID');}}><label className="field"><span>Tanggal pembayaran</span><input required type="date" value={paidDate} onChange={e=>setPaidDate(e.target.value)} /></label><p className="helper-text">Pastikan pembayaran sudah dilakukan sebelum mencatatnya.</p><div className="modal-actions"><button type="button" className="secondary-button" onClick={()=>setPaying(null)} disabled={busy}>Batal</button><button className="primary-button" disabled={busy}>{busy?'Menyimpan...':'Simpan pembayaran'}</button></div></form></BusinessDialog>}
+  </div>;
+}

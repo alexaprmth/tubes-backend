@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { demoState } from './demoData.js';
 import { classifySupabaseError, supabase } from '../db.js';
 import { uploadDataUrl, uploadDataUrls, storageInfo } from '../storage.js';
+import { vehiclePhotoUrl } from '../vehicle-photo-url.js';
 import { createPaymentRecord } from '../payments.js';
 
 const DELIVERY_RADIUS_KM = 15;
@@ -38,7 +39,7 @@ const dateOnly = (value) => {
 };
 const validateReturn = (payload) => {
   if (payload.actualReturnDate) dateOnly(payload.actualReturnDate);
-  if (payload.returnMethod && !['SELF_RETURN', 'STAFF_PICKUP'].includes(payload.returnMethod)) badRequest('Metode return tidak valid.');
+  if (payload.returnMethod && !['SELF_RETURN', 'STAFF_PICKUP'].includes(payload.returnMethod)) badRequest('Cara pengembalian tidak valid.');
   if (payload.damageItems !== undefined && !Array.isArray(payload.damageItems)) badRequest('Daftar kerusakan tidak valid.');
   for (const item of payload.damageItems || []) {
     if (!item || typeof item.amount !== 'number' || !Number.isSafeInteger(item.amount) || item.amount < 0) badRequest('Denda harus rupiah bulat, tidak negatif.');
@@ -246,7 +247,7 @@ const mapDbVehicle = (vehicle, branch, company, distanceKm = null) => ({
   status: vehicle.status,
   gpsStatus: vehicle.gps_status,
   repairRequired: vehicle.repair_required === true,
-  image: vehicle.image_url,
+  image: vehiclePhotoUrl(vehicle.id, vehicle.image_url),
   branch,
   company,
   distanceKm: distanceKm === null ? null : Number(distanceKm.toFixed(2)),
@@ -274,7 +275,7 @@ const getCompaniesFromSupabase = async ({ includeAll = false } = {}) => {
   ]);
   throwSupabaseError('Gagal membaca perusahaan rental', companiesResult.error);
   throwSupabaseError('Gagal membaca cabang rental', branchesResult.error);
-  throwSupabaseError('Gagal membaca agreement GPS perusahaan rental', agreementsResult.error);
+  throwSupabaseError('Gagal membaca MoU GPS perusahaan rental', agreementsResult.error);
 
   const branches = (branchesResult.data || []).map(mapDbBranch);
   const now = Date.now();
@@ -336,12 +337,12 @@ export const createRentalCompany = async (actor, payload = {}) => {
   }
   const deliveryRadiusKm = Number(payload.deliveryRadiusKm || DELIVERY_RADIUS_KM);
   if (!Number.isFinite(deliveryRadiusKm) || deliveryRadiusKm <= 0 || deliveryRadiusKm > DELIVERY_RADIUS_KM) {
-    const error = new Error(`Radius delivery harus antara 0 dan ${DELIVERY_RADIUS_KM} km.`);
+    const error = new Error(`Radius antar harus antara 0 dan ${DELIVERY_RADIUS_KM} km.`);
     error.status = 400;
     throw error;
   }
 
-  if (payload.creationKey && !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(payload.creationKey)) badRequest('Kunci setup tidak valid.');
+  if (payload.creationKey && !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(payload.creationKey)) badRequest('Kunci pengaturan tidak valid.');
   const companyPayload = {
     name,
     ...(payload.creationKey ? {creation_key:payload.creationKey} : {}),
@@ -354,13 +355,13 @@ export const createRentalCompany = async (actor, payload = {}) => {
   };
 
   if (supabase) {
-    if(payload.creationKey){const existing=await supabase.from('rental_companies').select('*').eq('creation_key',payload.creationKey).maybeSingle();throwSupabaseError('Gagal membaca checkpoint perusahaan',existing.error);if(existing.data)return {...mapDbCompany(existing.data),branches:[]};}
+    if(payload.creationKey){const existing=await supabase.from('rental_companies').select('*').eq('creation_key',payload.creationKey).maybeSingle();throwSupabaseError('Gagal membaca proses tersimpan perusahaan',existing.error);if(existing.data)return {...mapDbCompany(existing.data),branches:[]};}
     const result = await supabase
       .from('rental_companies')
       .upsert(companyPayload,{onConflict:'creation_key',ignoreDuplicates:true})
       .select('id,name,legal_name,email,phone,description,status,delivery_radius_km')
       .single();
-    if(result.error?.code==='PGRST116' && payload.creationKey){const existing=await supabase.from('rental_companies').select('*').eq('creation_key',payload.creationKey).single();throwSupabaseError('Gagal melanjutkan checkpoint perusahaan',existing.error);return {...mapDbCompany(existing.data),branches:[]};}
+    if(result.error?.code==='PGRST116' && payload.creationKey){const existing=await supabase.from('rental_companies').select('*').eq('creation_key',payload.creationKey).single();throwSupabaseError('Gagal melanjutkan proses tersimpan perusahaan',existing.error);return {...mapDbCompany(existing.data),branches:[]};}
     throwSupabaseError('Gagal menambahkan perusahaan rental', result.error);
     return { ...mapDbCompany(result.data), branches: [] };
   }
@@ -435,15 +436,19 @@ const getActiveGpsAgreement = async (companyId) => {
     return { id: agreement.id, status: agreement.status, gpsTrackingAllowed: true, expiresAt: agreement.expiresAt || null };
   }
 
-  const result = await supabase
-    .from('rental_company_agreements')
-    .select('id,company_id,status,gps_tracking_allowed,expires_at,signed_at')
-    .eq('company_id', companyId)
-    .eq('status', 'ACTIVE')
-    .eq('gps_tracking_allowed', true)
-    .order('signed_at', { ascending: false })
-    .limit(5);
-  throwSupabaseError('Gagal membaca agreement GPS perusahaan rental', result.error);
+  const [result, companyResult] = await Promise.all([
+    supabase.from('rental_company_agreements')
+      .select('id,company_id,status,gps_tracking_allowed,expires_at,signed_at')
+      .eq('company_id', companyId)
+      .eq('status', 'ACTIVE')
+      .eq('gps_tracking_allowed', true)
+      .order('signed_at', { ascending: false })
+      .limit(5),
+    supabase.from('rental_companies').select('status').eq('id', companyId).maybeSingle()
+  ]);
+  throwSupabaseError('Gagal membaca MoU GPS perusahaan rental', result.error);
+  throwSupabaseError('Gagal membaca status perusahaan rental', companyResult.error);
+  if (companyResult.data?.status !== 'ACTIVE') return null;
 
   const now = Date.now();
   const agreement = (result.data || []).find((item) => (
@@ -461,7 +466,7 @@ const getActiveGpsAgreement = async (companyId) => {
 
 const requireCentralAdmin = (actor, message) => {
   if (actor.role !== 'CENTRAL_ADMIN') {
-    const error = new Error(message || 'Hanya Admin Pusat yang dapat mengelola agreement GPS.');
+    const error = new Error(message || 'Hanya Admin Pusat yang dapat mengelola MoU GPS.');
     error.status = 403;
     throw error;
   }
@@ -516,8 +521,8 @@ export const listGpsAgreements = async (actor) => {
     companiesQuery = companiesQuery.eq('id', actor.companyId);
   }
   const [agreementsResult, companiesResult] = await Promise.all([agreementsQuery, companiesQuery]);
-  throwSupabaseError('Gagal membaca agreement GPS', agreementsResult.error);
-  throwSupabaseError('Gagal membaca nama perusahaan agreement', companiesResult.error);
+  throwSupabaseError('Gagal membaca MoU GPS', agreementsResult.error);
+  throwSupabaseError('Gagal membaca nama perusahaan MoU', companiesResult.error);
   const companies = new Map((companiesResult.data || []).map((company) => [company.id, company]));
   return (agreementsResult.data || []).map((agreement) => mapAgreement(agreement, companies.get(agreement.company_id)));
 };
@@ -526,7 +531,7 @@ export const updateGpsAgreement = async (actor, agreementId, payload = {}) => {
   requireCentralAdmin(actor);
   const status = payload.status;
   if (!['DRAFT', 'PENDING', 'ACTIVE', 'EXPIRED', 'REVOKED'].includes(status) && payload.decision !== 'REVISION_REQUIRED') {
-    const error = new Error('Status agreement GPS tidak valid.');
+    const error = new Error('Status MoU GPS tidak valid.');
     error.status = 400;
     throw error;
   }
@@ -535,7 +540,7 @@ export const updateGpsAgreement = async (actor, agreementId, payload = {}) => {
   if (!supabase) {
     const agreement = demoState.agreements.find((item) => item.id === agreementId);
     if (!agreement) {
-      const error = new Error('Agreement GPS tidak ditemukan.');
+      const error = new Error('MoU GPS tidak ditemukan.');
       error.status = 404;
       throw error;
     }
@@ -576,7 +581,7 @@ export const updateGpsAgreement = async (actor, agreementId, payload = {}) => {
   const { data, error } = await supabase.rpc('transrent_mou', { p_actor: actor.id, p_id: agreementId, p_action: 'REVIEW', p_payload: payload });
   if (error?.code === 'PGRST202') throw Object.assign(new Error('Migration 011 belum tersedia.'), { status: 503, code: 'MIGRATION_REQUIRED' });
   if (error && /^PT\d{3}$/.test(error.code)) throw Object.assign(new Error(error.message), { status: Number(error.code.slice(2)) });
-  throwSupabaseError('Gagal mereview MoU', error);
+  throwSupabaseError('Gagal memeriksa MoU', error);
   return mapAgreement(data);
 };
 
@@ -717,7 +722,7 @@ const searchVehiclesFromSupabase = async ({ latitude, longitude, startDate, endD
   throwSupabaseError('Gagal membaca reservasi', reservationsResult.error);
   throwSupabaseError('Gagal membaca rental aktif', rentalsResult.error);
   throwSupabaseError('Gagal membaca maintenance', maintenanceResult.error);
-  throwSupabaseError('Gagal membaca agreement GPS perusahaan rental', agreementsResult.error);
+  throwSupabaseError('Gagal membaca MoU GPS perusahaan rental', agreementsResult.error);
 
   const now = Date.now();
   const agreements = new Map((agreementsResult.data || [])
@@ -765,9 +770,11 @@ const searchVehiclesFromSupabase = async ({ latitude, longitude, startDate, endD
     .sort((a, b) => a.distanceKm - b.distanceKm);
 };
 
-export const searchVehicles = async (params) => (
-  supabase ? searchVehiclesFromSupabase(params) : searchVehiclesDemo(params)
-);
+export const searchVehicles = async (params) => {
+  const results = await (supabase ? searchVehiclesFromSupabase(params) : searchVehiclesDemo(params));
+  // The public catalogue needs neither a registration number nor a tracker identifier.
+  return results.map(({ gpsDeviceId, plateNumber, ...vehicle }) => vehicle);
+};
 
 const reservationSelect = `
   id,
@@ -1011,7 +1018,7 @@ const loadRentalContext = async (rows) => {
   throwSupabaseError('Gagal membaca perusahaan rental', companiesResult.error);
   throwSupabaseError('Gagal membaca customer rental', customersResult.error);
   throwSupabaseError('Gagal membaca denda rental', finesResult.error);
-  throwSupabaseError('Gagal membaca refund rental', refundsResult.error);
+  throwSupabaseError('Gagal membaca pengembalian dana rental', refundsResult.error);
   throwSupabaseError('Gagal membaca lokasi rental', locationsResult.error);
 
   const disputesResult = await queryByColumn('fine_disputes', '*', 'fine_id', (finesResult.data || []).map((f) => f.id));
@@ -1096,7 +1103,7 @@ const listRentalsDemo = (actor) => demoState.rentals
     disputes: demoState.disputes.filter((d) => demoState.fines.some((f) => f.rentalId === rental.id && f.id === d.fineId)),
     settlement: demoSettlement(rental),
     refund: demoState.refunds.find((item) => item.rentalId === rental.id) || null,
-    latestLocation: (actor.role==='CUSTOMER'&&!demoState.agreements.some(a=>a.companyId===rental.companyId&&a.status==='ACTIVE'&&a.gpsTrackingAllowed&&(!a.expiresAt||new Date(a.expiresAt)>new Date())) ? [] : [...demoState.locations]).filter((item) => item.rentalId === rental.id).sort((a, b) => new Date(b.recordedAt) - new Date(a.recordedAt))[0] || null
+    latestLocation: (actor.role==='CUSTOMER'&&(rental.status!=='ACTIVE'||getCompany(rental.companyId)?.status!=='ACTIVE'||!demoState.agreements.some(a=>a.companyId===rental.companyId&&a.status==='ACTIVE'&&a.gpsTrackingAllowed&&(!a.expiresAt||new Date(a.expiresAt)>new Date()))) ? [] : [...demoState.locations]).filter((item) => item.rentalId === rental.id).sort((a, b) => new Date(b.recordedAt) - new Date(a.recordedAt))[0] || null
   }));
 
 const listRentalsFromSupabase = async (actor) => {
@@ -1118,7 +1125,7 @@ const listRentalsFromSupabase = async (actor) => {
   const rows = data || [];
   const context = await loadRentalContext(rows);
   const mapped=rows.map((row) => mapDbRental(row, context));
-  if(actor.role==='CUSTOMER'){const allowed=await Promise.all(mapped.map(r=>getActiveGpsAgreement(r.companyId)));mapped.forEach((r,i)=>{if(!allowed[i])r.latestLocation=null;});}
+  if(actor.role==='CUSTOMER'){const allowed=await Promise.all(mapped.map(r=>r.status==='ACTIVE'?getActiveGpsAgreement(r.companyId):null));mapped.forEach((r,i)=>{if(!allowed[i])r.latestLocation=null;});}
   return mapped;
 };
 
@@ -1127,7 +1134,7 @@ export const listRentals = (actor) => (
 );
 
 const assertDemoReadiness = (vehicle, customerId) => {
-  if (getUser(customerId)?.verificationStatus !== 'VERIFIED') throw Object.assign(new Error('Customer belum terverifikasi.'), { status: 403 });
+  if (getUser(customerId)?.verificationStatus !== 'VERIFIED') throw Object.assign(new Error('Pelanggan belum terverifikasi.'), { status: 403 });
   const readyMou = demoState.agreements.some((a) => a.companyId === vehicle.companyId && a.status === 'ACTIVE' && a.gpsTrackingAllowed && (!a.expiresAt || new Date(a.expiresAt).getTime() > Date.now()));
   if (getCompany(vehicle.companyId)?.status !== 'ACTIVE' || !readyMou || vehicle.repairRequired || vehicle.gpsStatus !== 'READY' || demoState.maintenances.some((m) => m.vehicleId === vehicle.id && ['SCHEDULED','IN_PROGRESS'].includes(m.status))) throw Object.assign(new Error('Perusahaan, MoU, GPS atau kendaraan belum siap.'), { status: 409 });
 };
@@ -1140,7 +1147,7 @@ const createReservationDemo = (actor, payload) => {
   }
   const customer = getUser(actor.id);
   if (customer.verificationStatus !== 'VERIFIED') {
-    const error = new Error('Akun customer belum terverifikasi. Reservasi disimpan sebagai draft setelah verifikasi.');
+    const error = new Error('Akun pelanggan belum terverifikasi. Reservasi disimpan sebagai konsep sampai verifikasi selesai.');
     error.status = 403;
     throw error;
   }
@@ -1167,12 +1174,12 @@ const createReservationDemo = (actor, payload) => {
   if (pickupMode === 'DELIVERY') {
     deliveryDistanceKm = haversineKm(Number(payload.deliveryLatitude), Number(payload.deliveryLongitude), branch.latitude, branch.longitude);
     if (!Number.isFinite(deliveryDistanceKm) || deliveryDistanceKm > DELIVERY_RADIUS_KM) {
-      const error = new Error(`Lokasi delivery harus berada maksimal ${DELIVERY_RADIUS_KM} km dari cabang.`);
+      const error = new Error(`Lokasi pengantaran harus berada maksimal ${DELIVERY_RADIUS_KM} km dari cabang.`);
       error.status = 400;
       throw error;
     }
     if (!payload.deliveryAddress || !payload.recipientPhone) {
-      const error = new Error('Alamat delivery dan nomor penerima wajib diisi.');
+      const error = new Error('Alamat pengantaran dan nomor penerima wajib diisi.');
       error.status = 400;
       throw error;
     }
@@ -1306,7 +1313,7 @@ const handoverDemo = (actor, reservationId, payload = {}) => {
     error.status = 409;
     throw error;
   }
-  if (internalMode() && (baliToday() < reservation.startDate || baliToday() >= reservation.endDate)) throw Object.assign(new Error('Handover hanya pada periode reservasi (waktu Bali).'), {status:409});
+  if (internalMode() && (baliToday() < reservation.startDate || baliToday() >= reservation.endDate)) throw Object.assign(new Error('Serah terima hanya dapat dilakukan pada periode reservasi (waktu Bali).'), {status:409});
   const vehicle = getVehicle(reservation.vehicleId);
   assertDemoReadiness(vehicle, reservation.customerId);
   if (vehicle.gpsStatus !== 'READY' || !['AVAILABLE', 'RESERVED'].includes(vehicle.status) || hasActiveRental(vehicle.id)) {
@@ -1513,7 +1520,7 @@ const confirmRefundDemo = (actor, rentalId) => {
   }
   assertCompanyAccess(actor, rental.companyId);
   if (!['RENTAL_ADMIN', 'CENTRAL_ADMIN'].includes(actor.role)) {
-    const error = new Error('Hanya Admin Rental yang dapat mengonfirmasi refund.');
+    const error = new Error('Hanya Pengelola Rental yang dapat mengonfirmasi pengembalian dana.');
     error.status = 403;
     throw error;
   }
@@ -1522,10 +1529,10 @@ const confirmRefundDemo = (actor, rentalId) => {
   if (rental.status === 'COMPLETED' && refund?.status === 'APPROVED') return { rental, refund };
   if (rental.status === 'RETURN_PENDING_REVIEW' && refund?.status === 'APPROVED') return { rental, refund };
   if (rental.status !== 'RETURN_PENDING_REVIEW' || refund?.status !== 'PENDING_CONFIRMATION') {
-    throw Object.assign(new Error('Return dan refund harus menunggu konfirmasi.'), { status: 409 });
+    throw Object.assign(new Error('Pengembalian kendaraan dan pengembalian dana harus menunggu konfirmasi.'), { status: 409 });
   }
   if (demoSettlement(rental).disputed) {
-    throw Object.assign(new Error('Selesaikan sengketa denda sebelum refund.'), { status: 409 });
+    throw Object.assign(new Error('Selesaikan sengketa denda sebelum memproses pengembalian dana.'), { status: 409 });
   }
   const settlement = demoSettlement(rental);
   if (settlement.balanceDue > 0) throw Object.assign(new Error('Selisih denda harus dilunasi sebelum menutup rental.'), { status: 409 });
@@ -1654,7 +1661,7 @@ export const updateVerification = async (actor, customerId, status) => {
 
     throwSupabaseError('Gagal memperbarui verifikasi customer', error);
     if (!data) {
-      const notFound = new Error('Customer tidak ditemukan.');
+      const notFound = new Error('Pelanggan tidak ditemukan.');
       notFound.status = 404;
       throw notFound;
     }
@@ -1663,7 +1670,7 @@ export const updateVerification = async (actor, customerId, status) => {
 
   const customer = getUser(customerId);
   if (!customer || customer.role !== 'CUSTOMER') {
-    const error = new Error('Customer tidak ditemukan.');
+    const error = new Error('Pelanggan tidak ditemukan.');
     error.status = 404;
     throw error;
   }
@@ -1682,7 +1689,7 @@ const listLocationsDemo = async (actor, vehicleId) => {
   if (actor.role === 'CUSTOMER') {
     const activeRental = demoState.rentals.find((rental) => rental.vehicleId === vehicleId && rental.customerId === actor.id && rental.status === 'ACTIVE');
     if (!activeRental) {
-      const error = new Error('Customer hanya dapat melihat GPS rental aktif miliknya.');
+      const error = new Error('Pelanggan hanya dapat melihat GPS rental aktif miliknya.');
       error.status = 403;
       throw error;
     }
@@ -1723,7 +1730,7 @@ const listLocationsFromSupabase = async (actor, vehicleId) => {
     allowedRentalIds = (rentalResult.data || []).map((row) => row.id);
     if (allowedRentalIds.length === 0) {
       const error = new Error(
-        'Customer hanya dapat melihat GPS rental aktif miliknya.'
+        'Pelanggan hanya dapat melihat GPS rental aktif miliknya.'
       );
       error.status = 403;
       throw error;
@@ -2290,7 +2297,7 @@ export const cancelReservation = async (actor, reservationId, payload = {}) => {
   if (reservation.status === 'CANCELLED' && reservation.cancellation) return { reservation };
   if (!['DRAFT','PENDING_PAYMENT','CONFIRMED'].includes(reservation.status) || demoState.rentals.some((r) => r.reservationId === reservationId)) throw Object.assign(new Error('Pembatalan hanya sebelum handover.'), { status: 409 });
   const payment = demoState.payments.find((p) => p.reservationId === reservationId && p.status === 'PAID');
-  if (payment && !['SIMULATED_GATEWAY','INTERNAL_MANUAL'].includes(payment.provider)) throw Object.assign(new Error('Pembayaran riil memerlukan refund melalui provider resmi.'), { status: 409 });
+  if (payment && !['SIMULATED_GATEWAY','INTERNAL_MANUAL'].includes(payment.provider)) throw Object.assign(new Error('Pembayaran riil memerlukan pengembalian dana melalui layanan pembayaran resmi.'), { status: 409 });
   if (reservation.status === 'CONFIRMED' && !payment) throw Object.assign(new Error('Pembayaran reservasi tidak konsisten; perlu rekonsiliasi.'), { status: 409 });
   const cancelledAt = new Date().toISOString();
   reservation.cancellation = { id: makeId('cancel'), reason, cancelledBy: actor.id, cancelledAt, refundAmount: payment?.amount || 0, refundStatus: payment ? (payment.provider === 'INTERNAL_MANUAL' ? 'REFUND_PENDING' : 'REFUNDED_SIMULATED') : 'NOT_REQUIRED', provider: payment?.provider || 'INTERNAL_MANUAL', paymentId: payment?.id || null };

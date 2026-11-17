@@ -17,6 +17,35 @@ test('internal HTTP checkout, approval/refunds, placeholder inspections, GPS gat
   let ready=false;for(let n=0;n<100;n++){try{await req('/health');ready=true;break;}catch{}await new Promise(r=>setTimeout(r,50));}assert.ok(ready,logs);
   const login=async email=>(await req('/auth/demo-login',null,{email,password:'demo123'})).accessToken;
   const customer=await login('customer@transrent.demo'),admin=await login('admin@balimove.demo'),central=await login('central@transrent.demo');
+  // Central administration has no access to the rental's operational records or actions.
+  for (const [method,path] of [
+    ['GET','/reservations'],['GET','/rentals'],['GET','/rentals/example/inspections'],
+    ['GET','/payment-orders'],['GET','/admin/summary'],['GET','/admin/master'],
+    ['GET','/admin/fleet'],['GET','/admin/gps/diagnostics'],['GET','/maintenance'],
+    ['GET','/vehicle-obligations'],['GET','/tracking/vehicles'],['GET','/vehicles/example/locations'],
+    ['POST','/reservations'],['POST','/reservations/example/payments/simulate'],
+    ['POST','/reservations/example/cancel'],['POST','/reservations/example/handover'],
+    ['POST','/disputes/example/resolve'],['POST','/rentals/example/return'],
+    ['POST','/rentals/example/refund/confirm'],['POST','/rentals/example/refund/paid'],
+    ['POST','/payment-orders/example/sync'],['POST','/payment-orders/example/approve'],
+    ['POST','/payment-orders/example/reject'],['POST','/payment-orders/example/refund'],
+    ['POST','/admin/master/branches'],['PATCH','/admin/master/branches/example'],
+    ['DELETE','/admin/vehicles/example'],['PUT','/admin/vehicles/example/photo'],
+    ['POST','/maintenance'],['POST','/maintenance/example/start'],
+    ['POST','/maintenance/example/complete'],['POST','/maintenance/example/cancel'],
+    ['POST','/vehicle-obligations'],['PATCH','/vehicle-obligations/example']
+  ]) {
+    const response=await fetch(`http://127.0.0.1:${port}/api${path}`,{method,headers:{Authorization:`Bearer ${central}`,'Content-Type':'application/json'},...(method==='GET'||method==='DELETE'?{}:{body:'{}'})});
+    assert.equal(response.status,403,`${method} ${path}`);
+  }
+  await req('/admin/companies',central);
+  await req('/admin/customers',central);
+  await req('/admin/gps-agreements',central);
+  await req('/admin/invitations',central);
+  await req('/reservations',admin);
+  await req('/rentals',admin);
+  await req('/payment-orders',admin);
+  await req('/maintenance',admin);
   assert.equal((await req('/health')).paymentProvider,'INTERNAL_MANUAL');
   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Makassar',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());const date=d=>{const t=new Date(today+'T12:00:00+08:00');t.setUTCDate(t.getUTCDate()+d);return t.toISOString().slice(0,10);};
   const reserve=async()=>(await req('/reservations',customer,{vehicleId:'veh-avanza',startDate:today,endDate:date(3)},201)).reservation;

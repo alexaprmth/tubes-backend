@@ -339,7 +339,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "if (!pm.environment.get(\"registeredEmail\")) pm.environment.set(\"registeredEmail\", pm.variables.replaceIn(\"postman.qa.{{$timestamp}}@example.test\"));"
+                  "pm.environment.set(\"registeredEmail\", pm.variables.replaceIn(\"postman.qa.{{$timestamp}}@example.test\"));"
                 ]
               }
             },
@@ -354,10 +354,12 @@
                   "pm.test(\"response Content-Type JSON\", function () {",
                   "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
                   "});",
-                  "const j = pm.response.json();",
-                  "pm.expect(j.user.role).to.eql(\"CUSTOMER\");",
-                  "pm.expect(j.user.verificationStatus).to.eql(\"PENDING\");",
-                  "pm.environment.set(\"registeredCustomerId\", j.user.id);"
+                  "if (pm.response.code === 201) {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.user.role).to.eql(\"CUSTOMER\");",
+                  "    pm.expect(j.user.verificationStatus).to.eql(\"PENDING\");",
+                  "    pm.environment.set(\"registeredCustomerId\", j.user.id);",
+                  "}"
                 ]
               }
             }
@@ -577,7 +579,8 @@
                   "pm.expect(j.results).to.be.an(\"array\");",
                   "pm.expect(j.results.length).to.be.at.least(1);",
                   "const primary = j.results[0];",
-                  "const second = j.results[1] || primary;",
+                  "const sameCompany = j.results.find(function (v) { return v.companyId === primary.companyId && v.id !== primary.id; });",
+                  "const second = sameCompany || primary;",
                   "pm.environment.set(\"vehicleId\", primary.id);",
                   "pm.environment.set(\"vehicle2Id\", second.id);",
                   "pm.environment.set(\"rentalVehicleId\", second.id);",
@@ -1357,11 +1360,13 @@
                   "pm.test(\"response Content-Type JSON\", function () {",
                   "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
                   "});",
-                  "const j = pm.response.json();",
-                  "pm.expect(j.rental.status).to.eql(\"ACTIVE\");",
-                  "pm.expect(j.inspection.type).to.eql(\"BEFORE\");",
-                  "pm.environment.set(\"rentalId\", j.rental.id);",
-                  "pm.environment.set(\"rentalVehicleId\", j.rental.vehicleId);"
+                  "if (pm.response.code === 200) {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.rental.status).to.eql(\"ACTIVE\");",
+                  "    pm.expect(j.inspection.type).to.eql(\"BEFORE\");",
+                  "    pm.environment.set(\"rentalId\", j.rental.id);",
+                  "    pm.environment.set(\"rentalVehicleId\", j.rental.vehicleId);",
+                  "}"
                 ]
               }
             }

@@ -1,4 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
+import { getRentalInspections } from './inspection-records.js';
+import { listObligations, createObligation, finishObligation } from './vehicle-obligations.js';
+import { archiveVehicle, loadVehiclePhoto, saveVehiclePhoto } from './vehicle-media.js';
 import { applyMidtransNotification, createMidtransCheckout, listPaymentOrders, paymentAction, listMaster, saveMaster, syncMidtransPayment } from './operations.js';
 import { listInvites,acceptInvite } from './invites.js';
 import { onlineTerms, termsHash, submitOnlineSimulation, downloadOnlineSimulation } from './mou-online.js';
@@ -51,6 +54,7 @@ import {
   login,
   loginDemo,
   persistenceMode,
+  requestPasswordReset,
   registerAccount,
   requireAuth,
   requireRoles
@@ -159,10 +163,14 @@ app.post('/api/auth/register', asyncRoute(async (request, response) => {
   response.status(201).json(result);
 }));
 
+app.post('/api/auth/forgot-password', asyncRoute(async (request, response) => {
+  response.json(await requestPasswordReset(request.body?.email));
+}));
+
 app.post('/api/auth/refresh', asyncRoute(async (request,response)=>response.json(await refreshAccount(request.body?.refreshToken))));
 app.post('/api/auth/accept-invite', asyncRoute(async (request,response)=>response.json(await acceptInvite(request.body))));
 app.get('/api/admin/invitations',requireAuth,requireRoles('CENTRAL_ADMIN'),asyncRoute(async (request,response)=>response.json({invitations:await listInvites(request.actor)})));
-app.get('/api/payment-orders',requireAuth,requireRoles('CUSTOMER','RENTAL_ADMIN','CENTRAL_ADMIN'),asyncRoute(async (request,response)=>response.json({orders:await listPaymentOrders(request.actor)})));
+app.get('/api/payment-orders',requireAuth,requireRoles('CUSTOMER','RENTAL_ADMIN'),asyncRoute(async (request,response)=>response.json({orders:await listPaymentOrders(request.actor)})));
 const checkoutResponse = async (actor, order) => {
   if (!isMidtransEnabled()) return { order };
   return createMidtransCheckout(actor, order.id);
@@ -178,16 +186,22 @@ app.post('/api/rentals/:id/fine-checkout',requireAuth,requireRoles('CUSTOMER'),a
 app.post('/api/payment-orders/:id/checkout',requireAuth,requireRoles('CUSTOMER'),asyncRoute(async (request,response)=>{
  response.json(await createMidtransCheckout(request.actor,request.params.id));
 }));
-app.post('/api/payment-orders/:id/sync',requireAuth,requireRoles('CUSTOMER','RENTAL_ADMIN','CENTRAL_ADMIN'),asyncRoute(async (request,response)=>{
+app.post('/api/payment-orders/:id/sync',requireAuth,requireRoles('CUSTOMER','RENTAL_ADMIN'),asyncRoute(async (request,response)=>{
  response.json(await syncMidtransPayment(request.actor,request.params.id));
 }));
-for(const [path,action,roles] of [['declare','DECLARE',['CUSTOMER']],['approve','APPROVE',['RENTAL_ADMIN','CENTRAL_ADMIN']],['reject','REJECT',['RENTAL_ADMIN','CENTRAL_ADMIN']],['refund','REFUND_ORDER',['RENTAL_ADMIN','CENTRAL_ADMIN']]]){
+for(const [path,action,roles] of [['declare','DECLARE',['CUSTOMER']],['approve','APPROVE',['RENTAL_ADMIN']],['reject','REJECT',['RENTAL_ADMIN']],['refund','REFUND_ORDER',['RENTAL_ADMIN']]]){
  app.post(`/api/payment-orders/:id/${path}`,requireAuth,requireRoles(...roles),asyncRoute(async (request,response)=>response.json({order:await paymentAction(request.actor,action,request.params.id,request.body)})));
 }
-app.post('/api/rentals/:id/refund/paid',requireAuth,requireRoles('RENTAL_ADMIN','CENTRAL_ADMIN'),asyncRoute(async(request,response)=>response.json({refund:await paymentAction(request.actor,'REFUND_DEPOSIT',request.params.id,request.body)})));
-app.get('/api/admin/master',requireAuth,requireRoles('RENTAL_ADMIN','CENTRAL_ADMIN'),asyncRoute(async(request,response)=>response.json(await listMaster(request.actor))));
-app.post('/api/admin/master/:entity',requireAuth,requireRoles('RENTAL_ADMIN','CENTRAL_ADMIN'),asyncRoute(async(request,response)=>response.status(201).json({record:await saveMaster(request.actor,request.params.entity,null,request.body)})));
-app.patch('/api/admin/master/:entity/:id',requireAuth,requireRoles('RENTAL_ADMIN','CENTRAL_ADMIN'),asyncRoute(async(request,response)=>response.json({record:await saveMaster(request.actor,request.params.entity,request.params.id,request.body)})));
+app.post('/api/rentals/:id/refund/paid',requireAuth,requireRoles('RENTAL_ADMIN'),asyncRoute(async(request,response)=>response.json({refund:await paymentAction(request.actor,'REFUND_DEPOSIT',request.params.id,request.body)})));
+app.get('/api/admin/master',requireAuth,requireRoles('RENTAL_ADMIN'),asyncRoute(async(request,response)=>response.json(await listMaster(request.actor))));
+app.post('/api/admin/master/:entity',requireAuth,requireRoles('RENTAL_ADMIN'),asyncRoute(async(request,response)=>response.status(201).json({record:await saveMaster(request.actor,request.params.entity,null,request.body)})));
+app.patch('/api/admin/master/:entity/:id',requireAuth,requireRoles('RENTAL_ADMIN'),asyncRoute(async(request,response)=>response.json({record:await saveMaster(request.actor,request.params.entity,request.params.id,request.body)})));
+app.delete('/api/admin/vehicles/:id', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request,response) => response.json({record:await archiveVehicle(request.actor,request.params.id)})));
+app.put('/api/admin/vehicles/:id/photo', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request,response) => response.json({image:await saveVehiclePhoto(request.actor,request.params.id,request.body.image)})));
+app.get('/api/vehicles/:id/photo', asyncRoute(async (request,response) => {
+  const photo = await loadVehiclePhoto(request.params.id);
+  response.set({ 'Content-Type': photo.contentType, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=300' }).send(photo.data);
+}));
 
 app.get('/api/auth/me', requireAuth, (request, response) => response.json({ user: request.actor }));
 
@@ -244,49 +258,54 @@ app.get('/api/branches/search', asyncRoute(async (request, response) => {
   });
 }));
 
-app.get('/api/reservations', requireAuth, asyncRoute(async (request, response) => {
+app.get('/api/reservations', requireAuth, requireRoles('CUSTOMER', 'STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json({ reservations: await listReservations(request.actor) });
 }));
 
-app.post('/api/reservations', requireAuth, asyncRoute(async (request, response) => {
+app.post('/api/reservations', requireAuth, requireRoles('CUSTOMER'), asyncRoute(async (request, response) => {
   response.status(201).json({
     reservation: await createReservation(request.actor, request.body)
   });
 }));
 
-app.post('/api/reservations/:id/payments/simulate', requireAuth, asyncRoute(async (request, response) => {
+app.post('/api/reservations/:id/payments/simulate', requireAuth, requireRoles('CUSTOMER'), asyncRoute(async (request, response) => {
   response.json(
     await simulatePayment(request.actor, request.params.id)
   );
 }));
 
-app.post('/api/reservations/:id/cancel', requireAuth, requireRoles('CUSTOMER','RENTAL_ADMIN','CENTRAL_ADMIN'), asyncRoute(async (request, response) => {
+app.post('/api/reservations/:id/cancel', requireAuth, requireRoles('CUSTOMER','RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json(await cancelReservation(request.actor, request.params.id, request.body));
 }));
-app.post('/api/disputes/:id/resolve', requireAuth, requireRoles('RENTAL_ADMIN','CENTRAL_ADMIN'), asyncRoute(async (request, response) => {
+app.post('/api/disputes/:id/resolve', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json(await resolveDispute(request.actor, request.params.id, request.body));
 }));
 app.post('/api/rentals/:id/fine-payments/simulate', requireAuth, requireRoles('CUSTOMER'), asyncRoute(async (request, response) => {
   response.json(await simulateFinePayment(request.actor, request.params.id));
 }));
 
-app.post('/api/reservations/:id/handover', requireAuth, requireRoles('STAFF', 'RENTAL_ADMIN', 'CENTRAL_ADMIN'), asyncRoute(async (request, response) => {
+app.post('/api/reservations/:id/handover', requireAuth, requireRoles('STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json(
     await handover(request.actor, request.params.id, request.body)
   );
 }));
 
-app.get('/api/rentals', requireAuth, asyncRoute(async (request, response) => {
+app.get('/api/rentals', requireAuth, requireRoles('CUSTOMER', 'STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json({ rentals: await listRentals(request.actor) });
 }));
 
-app.post('/api/rentals/:id/return', requireAuth, requireRoles('STAFF', 'RENTAL_ADMIN', 'CENTRAL_ADMIN'), asyncRoute(async (request, response) => {
+app.get('/api/rentals/:id/inspections', requireAuth, requireRoles('CUSTOMER', 'STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
+  response.set('Cache-Control', 'private, no-store');
+  response.json(await getRentalInspections(request.actor, request.params.id));
+}));
+
+app.post('/api/rentals/:id/return', requireAuth, requireRoles('STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json(
     await returnRental(request.actor, request.params.id, request.body)
   );
 }));
 
-app.post('/api/rentals/:id/refund/confirm', requireAuth, requireRoles('RENTAL_ADMIN', 'CENTRAL_ADMIN'), asyncRoute(async (request, response) => {
+app.post('/api/rentals/:id/refund/confirm', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json(
     await confirmRefund(request.actor, request.params.id)
   );
@@ -298,11 +317,11 @@ app.post('/api/fines/:id/disputes', requireAuth, requireRoles('CUSTOMER'), async
   });
 }));
 
-app.get('/api/tracking/vehicles', requireAuth, asyncRoute(async (request, response) => {
+app.get('/api/tracking/vehicles', requireAuth, requireRoles('CUSTOMER', 'STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json({ vehicles: await trackingVehicles(request.actor) });
 }));
 
-app.get('/api/vehicles/:id/locations', requireAuth, asyncRoute(async (request, response) => {
+app.get('/api/vehicles/:id/locations', requireAuth, requireRoles('CUSTOMER', 'STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json({
     locations: await listLocations(request.actor, request.params.id)
   });
@@ -322,7 +341,7 @@ app.post('/api/tracking/location', asyncRoute(async (request, response) => {
   });
 }));
 
-app.get('/api/admin/summary', requireAuth, requireRoles('RENTAL_ADMIN', 'CENTRAL_ADMIN'), asyncRoute(async (request, response) => {
+app.get('/api/admin/summary', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json({ summary: await getSummary(request.actor) });
 }));
 
@@ -336,15 +355,19 @@ app.patch('/api/admin/customers/:id/verification', requireAuth, requireRoles('CE
   });
 }));
 
-app.get('/api/maintenance', requireAuth, requireRoles('STAFF', 'RENTAL_ADMIN', 'CENTRAL_ADMIN'), asyncRoute(async (request, response) => {
+app.get('/api/maintenance', requireAuth, requireRoles('STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json({ maintenance: await listMaintenance(request.actor) });
 }));
 
-app.get('/api/admin/fleet', requireAuth, requireRoles('STAFF', 'RENTAL_ADMIN', 'CENTRAL_ADMIN'), asyncRoute(async (request, response) => {
+app.get('/api/vehicle-obligations', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request,response) => response.json({ obligations: await listObligations(request.actor) })));
+app.post('/api/vehicle-obligations', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request,response) => response.status(201).json({ obligation: await createObligation(request.actor,request.body) })));
+app.patch('/api/vehicle-obligations/:id', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request,response) => response.json({ obligation: await finishObligation(request.actor,request.params.id,request.body) })));
+
+app.get('/api/admin/fleet', requireAuth, requireRoles('STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json({ fleet: await listFleet(request.actor) });
 }));
 
-app.get('/api/admin/gps/diagnostics', requireAuth, requireRoles('STAFF', 'RENTAL_ADMIN', 'CENTRAL_ADMIN'), asyncRoute(async (request, response) => {
+app.get('/api/admin/gps/diagnostics', requireAuth, requireRoles('STAFF', 'RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json(await gpsDiagnostics(request.actor));
 }));
 
@@ -360,21 +383,21 @@ app.patch('/api/admin/gps-agreements/:id', requireAuth, requireRoles('CENTRAL_AD
   response.json({ agreement: await updateGpsAgreement(request.actor, request.params.id, request.body) });
 }));
 
-app.post('/api/maintenance', requireAuth, requireRoles('RENTAL_ADMIN', 'CENTRAL_ADMIN'), asyncRoute(async (request, response) => {
+app.post('/api/maintenance', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.status(201).json({
     maintenance: await createMaintenance(request.actor, request.body)
   });
 }));
 
-app.post('/api/maintenance/:id/start', requireAuth, requireRoles('RENTAL_ADMIN', 'CENTRAL_ADMIN'), asyncRoute(async (request, response) => {
+app.post('/api/maintenance/:id/start', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json({ maintenance: await startMaintenance(request.actor, request.params.id) });
 }));
 
-app.post('/api/maintenance/:id/complete', requireAuth, requireRoles('RENTAL_ADMIN', 'CENTRAL_ADMIN'), asyncRoute(async (request, response) => {
+app.post('/api/maintenance/:id/complete', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json({ maintenance: await completeMaintenance(request.actor, request.params.id) });
 }));
 
-app.post('/api/maintenance/:id/cancel', requireAuth, requireRoles('RENTAL_ADMIN', 'CENTRAL_ADMIN'), asyncRoute(async (request, response) => {
+app.post('/api/maintenance/:id/cancel', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json({ maintenance: await cancelMaintenance(request.actor, request.params.id) });
 }));
 
@@ -382,7 +405,7 @@ app.use((error, request, response, next) => {
   const status = error.status || 500;
   if (status >= 500) console.error(error);
   response.status(status).json({
-    message: error.message || 'Internal server error.',
+    message: error.message || 'Terjadi kesalahan pada server. Silakan coba lagi.',
     ...(error.code ? { code: error.code } : {})
   });
 });

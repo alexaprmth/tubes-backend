@@ -104,7 +104,7 @@ export const demoState = {
       gpsTrackingAllowed: true,
       signedAt: isoMinutesFromNow(-2400),
       expiresAt: null,
-      notes: 'Agreement dummy untuk demo.'
+      notes: 'MoU contoh untuk demo.'
     },
     {
       id: 'agr-islandmotion',
@@ -114,7 +114,7 @@ export const demoState = {
       gpsTrackingAllowed: true,
       signedAt: isoMinutesFromNow(-2400),
       expiresAt: null,
-      notes: 'Agreement dummy untuk demo.'
+      notes: 'MoU contoh untuk demo.'
     }
   ],
   branches: [
