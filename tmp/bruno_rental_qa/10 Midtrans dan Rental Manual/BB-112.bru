@@ -1,0 +1,20 @@
+meta {
+  name: BB-112 Menampilkan histori lokasi
+  type: http
+  seq: 112
+}
+
+get {
+  url: {{baseUrl}}/vehicles/veh-avanza/locations
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{customerToken}}
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+  test('Perilaku BB-112', function() { expect(res.body.locations).to.be.an('array'); });
+}

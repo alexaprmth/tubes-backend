@@ -1,0 +1,26 @@
+meta {
+  name: BB-077 Menolak email undangan invalid
+  type: http
+  seq: 77
+}
+
+post {
+  url: {{baseUrl}}/admin/companies/{{createdCompanyId}}/admin-invite
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{centralToken}}
+}
+
+body:json {
+  {
+    "name": "PIC Uji",
+    "email": "not-an-email"
+  }
+}
+
+tests {
+  test('HTTP 400', function() { expect(res.status).to.equal(400); });
+}

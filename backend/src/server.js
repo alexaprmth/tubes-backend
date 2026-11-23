@@ -5,6 +5,8 @@ import { archiveVehicle, loadVehiclePhoto, saveVehiclePhoto } from './vehicle-me
 import { applyMidtransNotification, createMidtransCheckout, listPaymentOrders, paymentAction, listMaster, saveMaster, syncMidtransPayment } from './operations.js';
 import { listInvites,acceptInvite } from './invites.js';
 import { onlineTerms, termsHash, submitOnlineSimulation, downloadOnlineSimulation } from './mou-online.js';
+import { updateAcademicMou } from './mou-academic.js';
+import { listRevenueShare, centralRevenueSummary, rentalOrderCount } from './revenue-share.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { submitMou, downloadMou } from './mou.js';
@@ -250,7 +252,22 @@ app.get('/api/gps-agreements/:id/online-simulation/document', requireAuth, requi
   const bytes = await downloadOnlineSimulation(request.actor, request.params.id);
   response.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="mou-online-draf.pdf"', 'Cache-Control': 'no-store' }).send(bytes);
 }));
+app.post('/api/rental/gps-agreements/:id/academic-submit', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request, response) => {
+  response.json({ review: await updateAcademicMou(request.actor, request.params.id, 'SUBMIT', request.body?.receiptId) });
+}));
+app.post('/api/admin/gps-agreements/:id/academic-approve', requireAuth, requireRoles('CENTRAL_ADMIN'), asyncRoute(async (request, response) => {
+  response.json({ review: await updateAcademicMou(request.actor, request.params.id, 'APPROVE', request.body?.receiptId) });
+}));
 
+app.get('/api/admin/revenue-share/summary', requireAuth, requireRoles('CENTRAL_ADMIN'), asyncRoute(async (request, response) => {
+  response.json({ summary: await centralRevenueSummary(request.actor) });
+}));
+app.get('/api/rental/order-count', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request, response) => {
+  response.json({ count: await rentalOrderCount(request.actor) });
+}));
+app.get('/api/rental/revenue-share', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request, response) => {
+  response.json({ entries: await listRevenueShare(request.actor) });
+}));
 app.get('/api/rental/gps-agreements', requireAuth, requireRoles('RENTAL_ADMIN'), asyncRoute(async (request, response) => {
   response.json({ agreements: await listGpsAgreements(request.actor) });
 }));

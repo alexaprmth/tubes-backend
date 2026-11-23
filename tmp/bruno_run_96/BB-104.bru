@@ -1,0 +1,27 @@
+meta {
+  name: BB-104 Menolak foto inspeksi tidak valid
+  type: http
+  seq: 104
+}
+
+post {
+  url: {{baseUrl}}/reservations/{{reservationId}}/handover
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {
+    "staffPhotos": [
+      "/tmp/photo.jpg"
+    ]
+  }
+}
+
+tests {
+  test('HTTP 400', function() { expect(res.status).to.equal(400); });
+}

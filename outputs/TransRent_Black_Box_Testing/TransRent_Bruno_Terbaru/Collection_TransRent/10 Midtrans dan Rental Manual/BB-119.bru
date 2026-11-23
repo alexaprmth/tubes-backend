@@ -1,0 +1,29 @@
+meta {
+  name: BB-119 Checkout selisih denda Sandbox
+  type: http
+  seq: 119
+}
+
+post {
+  url: {{baseUrl}}/rentals/{{rentalId}}/fine-checkout
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{customerToken}}
+}
+
+body:json {
+  {}
+}
+
+script:post-response {
+  if (res.status === 200) bru.setVar('fineOrderId', res.body.order.id);
+  if (res.status === 200) bru.setVar('fineRedirectUrl', res.body.checkout.redirectUrl);
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+  test('Perilaku BB-119', function() { expect(res.body.checkout.redirectUrl).to.be.a('string'); });
+}

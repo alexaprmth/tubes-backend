@@ -1,0 +1,15 @@
+meta {
+  name: BB-053 Menolak daftar reservasi tanpa login
+  type: http
+  seq: 53
+}
+
+get {
+  url: {{baseUrl}}/reservations
+  body: none
+  auth: none
+}
+
+tests {
+  test('HTTP 401', function() { expect(res.status).to.equal(401); });
+}

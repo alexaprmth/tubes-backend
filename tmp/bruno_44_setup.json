@@ -1,0 +1,123 @@
+[
+  {
+    "iterationIndex": 0,
+    "results": [
+      {
+        "test": {
+          "filename": "BB-099.bru"
+        },
+        "request": {
+          "method": "POST",
+          "url": "http://127.0.0.1:4199/api/reservations",
+          "headers": {},
+          "data": "{\n  \"vehicleId\": \"veh-avanza\",\n  \"startDate\": \"2026-11-23\",\n  \"endDate\": \"2026-11-26\"\n}"
+        },
+        "response": {
+          "status": 409,
+          "statusText": "Conflict",
+          "headers": {},
+          "data": {
+            "message": "Perusahaan, MoU, GPS atau kendaraan belum siap."
+          },
+          "url": "http://127.0.0.1/api/reservations",
+          "responseTime": 10,
+          "duration": 10,
+          "size": 61
+        },
+        "error": null,
+        "status": "pass",
+        "assertionResults": [],
+        "testResults": [
+          {
+            "description": "HTTP 201",
+            "status": "fail",
+            "error": "expected 409 to equal 201",
+            "uid": "1Ei_3WRMTAgxjNq4o-d67"
+          },
+          {
+            "description": "Perilaku BB-099",
+            "status": "fail",
+            "error": "cannot read property 'status' of undefined",
+            "uid": "DGFYAuc0v09unACqPpq1Y"
+          }
+        ],
+        "preRequestTestResults": [],
+        "postResponseTestResults": [],
+        "shouldStopRunnerExecution": false,
+        "runDuration": 0.3109836,
+        "name": "BB-099 Membuat reservasi alur handover",
+        "suitename": "C:\\Kuliah\\SEMESTER 7\\Pemrograman Backend\\transrent-system\\tmp\\bruno_run_96\\BB-099",
+        "path": "BB-099",
+        "iterationIndex": 0
+      },
+      {
+        "test": {
+          "filename": "BB-044.bru"
+        },
+        "request": {
+          "method": "POST",
+          "url": "http://127.0.0.1:4199/api/reservations/res-mwtc255x-rngvd/checkout",
+          "headers": {},
+          "data": "{}"
+        },
+        "response": {
+          "status": 409,
+          "statusText": "Conflict",
+          "headers": {},
+          "data": {
+            "message": "Reservasi kedaluwarsa/tidak menunggu pembayaran."
+          },
+          "url": "http://127.0.0.1/api/reservations/res-mwtc255x-rngvd/checkout",
+          "responseTime": 3,
+          "duration": 3,
+          "size": 62
+        },
+        "error": null,
+        "status": "pass",
+        "assertionResults": [],
+        "testResults": [
+          {
+            "description": "HTTP 200",
+            "status": "fail",
+            "error": "expected 409 to equal 200",
+            "uid": "uXO1-tK0NAWLY4ik8N-zE"
+          },
+          {
+            "description": "Perilaku BB-044",
+            "status": "fail",
+            "error": "cannot read property 'redirectUrl' of undefined",
+            "uid": "Gb84iMA33uY55yRNWRMqK"
+          }
+        ],
+        "preRequestTestResults": [],
+        "postResponseTestResults": [],
+        "shouldStopRunnerExecution": false,
+        "runDuration": 0.2289718,
+        "name": "BB-044 Membuat checkout Midtrans Sandbox",
+        "suitename": "C:\\Kuliah\\SEMESTER 7\\Pemrograman Backend\\transrent-system\\tmp\\bruno_run_96\\BB-044",
+        "path": "BB-044",
+        "iterationIndex": 0
+      }
+    ],
+    "summary": {
+      "totalRequests": 2,
+      "passedRequests": 0,
+      "failedRequests": 2,
+      "errorRequests": 0,
+      "skippedRequests": 0,
+      "skippedByBail": 0,
+      "totalAssertions": 0,
+      "passedAssertions": 0,
+      "failedAssertions": 0,
+      "totalTests": 4,
+      "passedTests": 0,
+      "failedTests": 4,
+      "totalPreRequestTests": 0,
+      "passedPreRequestTests": 0,
+      "failedPreRequestTests": 0,
+      "totalPostResponseTests": 0,
+      "passedPostResponseTests": 0,
+      "failedPostResponseTests": 0
+    }
+  }
+]

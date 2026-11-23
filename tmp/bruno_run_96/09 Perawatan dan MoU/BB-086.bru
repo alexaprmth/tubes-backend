@@ -1,0 +1,24 @@
+meta {
+  name: BB-086 Menyelesaikan perawatan
+  type: http
+  seq: 86
+}
+
+post {
+  url: {{baseUrl}}/maintenance/{{maintenance2Id}}/complete
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {}
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+  test('Perilaku BB-086', function() { expect(res.body.maintenance.status).to.equal('COMPLETED'); });
+}

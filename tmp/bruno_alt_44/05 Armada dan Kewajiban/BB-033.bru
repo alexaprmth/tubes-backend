@@ -1,0 +1,30 @@
+meta {
+  name: BB-033 Menolak tanggal kewajiban tidak valid
+  type: http
+  seq: 33
+}
+
+post {
+  url: {{baseUrl}}/vehicle-obligations
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {
+    "vehicleId": "{{vehicleId}}",
+    "category": "TAX",
+    "title": "Pajak uji",
+    "dueDate": "2099-02-31",
+    "amount": 150000,
+    "notes": ""
+  }
+}
+
+tests {
+  test('HTTP 400', function() { expect(res.status).to.equal(400); });
+}

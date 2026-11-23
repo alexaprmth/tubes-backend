@@ -480,6 +480,7 @@ const requireCentralAdmin = (actor, message) => {
 
 const mapAgreement = (row, company = null) => ({
   id: row.id,
+  revenueShareProposed: row.revenue_share_proposed === true || row.revenueShareProposed === true,
   companyId: row.company_id,
   companyName: company?.name || row.company_name || null,
   agreementNumber: row.agreement_number,
@@ -492,7 +493,7 @@ const mapAgreement = (row, company = null) => ({
   expiresAt: row.expires_at,
   documentPath: row.document_path,
   documentMetadata: row.document_metadata || {},
-  onlineSimulation: row.online_simulation ? { receiptId: row.online_simulation.receiptId, acceptedAt: row.online_simulation.acceptedAt, termsVersion: row.online_simulation.termsVersion, mode: row.online_simulation.mode } : null,
+  onlineSimulation: row.online_simulation ? { receiptId: row.online_simulation.receiptId, acceptedAt: row.online_simulation.acceptedAt, termsVersion: row.online_simulation.termsVersion, mode: row.online_simulation.mode, academicReview: row.online_simulation.academicReview ? { status: row.online_simulation.academicReview.status, submittedAt: row.online_simulation.academicReview.submittedAt, approvedAt: row.online_simulation.academicReview.approvedAt } : null } : null,
   notes: row.notes,
   createdAt: row.created_at,
   updatedAt: row.updated_at
@@ -554,8 +555,9 @@ export const updateGpsAgreement = async (actor, agreementId, payload = {}) => {
     if (payload.decision==='REVISION_REQUIRED') { if ((agreement.workflowStage|| (agreement.documentPath?'WAITING_REVIEW':'WAITING_OWNER')) !== 'WAITING_REVIEW') badRequest('Belum ada dokumen untuk direvisi.'); agreement.revisionReason=requiredReason(payload.reason); agreement.workflowStage='REVISION_REQUIRED'; return {...agreement}; }
     if (['EXPIRED','REVOKED'].includes(status)) requiredReason(payload.reason);
     if (status === 'ACTIVE') {
+      if (agreement.revenueShareProposed && payload.shareTermsReviewed !== true) throw Object.assign(new Error('Pastikan PDF final memuat bagi hasil 90:10 dan deposit tidak dipotong.'), {status:409});
       if (!agreement.documentPath || !agreement.documentMetadata?.sha256 || payload.reviewed !== true || payload.reviewedSha256 !== agreement.documentMetadata.sha256 || !agreement.expiresAt || new Date(agreement.expiresAt) <= new Date()) throw Object.assign(new Error('Periksa PDF final dan masa berlaku sebelum aktivasi.'), { status: 409 });
-      agreement.documentMetadata = { ...agreement.documentMetadata, reviewed: true, reviewedBy: actor.id, reviewedAt: new Date().toISOString() };
+      agreement.documentMetadata = { ...agreement.documentMetadata, shareTermsReviewed: agreement.revenueShareProposed === true && payload.shareTermsReviewed === true, reviewed: true, reviewedBy: actor.id, reviewedAt: new Date().toISOString() };
       const company = getCompany(agreement.companyId);
       if (company?.status !== 'ACTIVE') {
         const error = new Error('Perusahaan harus berstatus Aktif sebelum MoU GPS diaktifkan.');
@@ -617,7 +619,7 @@ export const createGpsAgreement = async (actor, payload = {}) => {
     if (!company) throw Object.assign(new Error('Perusahaan rental tidak ditemukan.'), { status: 404 });
     const existing=demoState.agreements.find(a=>a.companyId===companyId&&['DRAFT','PENDING'].includes(a.status)&&a.workflowStage!=='ARCHIVED'); if(existing) return {...existing,companyName:company.name};
     const now = new Date().toISOString();
-    const agreement = { workflowStage:'WAITING_OWNER',predecessorId:demoState.agreements.find(a=>a.companyId===companyId&&a.status==='ACTIVE')?.id, id: makeId('agr'), companyId, agreementNumber: nextDemoAgreementNumber(), status: 'PENDING', gpsTrackingAllowed: false, signedAt: null, expiresAt: null, documentPath: null, notes, createdAt: now, updatedAt: now };
+    const agreement = { revenueShareProposed:true, workflowStage:'WAITING_OWNER',predecessorId:demoState.agreements.find(a=>a.companyId===companyId&&a.status==='ACTIVE')?.id, id: makeId('agr'), companyId, agreementNumber: nextDemoAgreementNumber(), status: 'PENDING', gpsTrackingAllowed: false, signedAt: null, expiresAt: null, documentPath: null, notes, createdAt: now, updatedAt: now };
     demoState.agreements.push(agreement);
     return { ...agreement, companyName: company.name };
   }
@@ -1217,6 +1219,8 @@ const createReservationDemo = (actor, payload) => {
     expiresAt,
     createdAt: new Date().toISOString()
   };
+  const shareAgreement = demoState.agreements.find(a => a.companyId === reservation.companyId && a.status === 'ACTIVE' && a.revenueShareProposed === true && a.documentMetadata?.shareTermsReviewed === true && (!a.expiresAt || new Date(a.expiresAt) > new Date()));
+  if (shareAgreement) { demoState.revenueSnapshots ||= []; demoState.revenueSnapshots.push({ reservationId: reservation.id, agreementId: shareAgreement.id }); }
   demoState.reservations.push(reservation);
   return reservation;
 };

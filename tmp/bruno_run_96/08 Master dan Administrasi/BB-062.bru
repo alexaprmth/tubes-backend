@@ -1,0 +1,33 @@
+meta {
+  name: BB-062 Membuat cabang
+  type: http
+  seq: 62
+}
+
+post {
+  url: {{baseUrl}}/admin/master/branches
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {
+    "name": "Cabang Bruno",
+    "address": "Alamat uji",
+    "latitude": -8.68,
+    "longitude": 115.21
+  }
+}
+
+script:post-response {
+  if (res.status === 201) bru.setVar('branchId', res.body.record.id);
+}
+
+tests {
+  test('HTTP 201', function() { expect(res.status).to.equal(201); });
+  test('Perilaku BB-062', function() { expect(res.body.record.id).to.be.a('string'); });
+}

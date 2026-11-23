@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {api,formatCurrency,formatDateTime} from './api.js';
 import {humanStatus} from './statusLabels.js';
 import {AdminCategories,AdminSearch} from './AdminFilters.jsx';
+import RevenueShare from './RevenueShare.jsx';
 
 export function BusinessDialog({title,onClose,busy,children}){
  const ref=useRef(null);
@@ -110,6 +111,7 @@ export function PaymentsPage({actor,orders,onRefresh,onNotify}){
   }catch(error){onNotify('danger',error.message);}
  };
  return <div className="page-stack payments-page"><div className="section-intro"><h2>Transaksi dan bukti pembayaran</h2><p>Kelola tagihan TransRent, pembayaran Midtrans uji coba, status transaksi, dan pencatatan pengembalian dana.</p></div>
+  <RevenueShare actor={actor} refreshKey={orders} />
   <div className="category-tabs category-tabs--triple" role="tablist" aria-label="Kategori transaksi">
    {categories.map((item)=><button key={item.key} type="button" role="tab" aria-selected={category===item.key} className={`category-tab ${category===item.key?'active':''}`} onClick={()=>{setCategory(item.key);setStatus('ALL');}}><span className="category-tab-icon">{item.icon}</span><span className="category-tab-copy"><strong>{item.label}</strong><small>{item.text}</small></span><b>{item.key==='ALL'?orders.length:orders.filter((order)=>order.purpose===item.key).length}</b></button>)}
   </div>

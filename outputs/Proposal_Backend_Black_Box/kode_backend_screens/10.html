@@ -1,0 +1,9 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><style>body{margin:0;background:#f0f2f5;font-family:Arial,sans-serif}main{margin:18px auto;width:1000px;background:white;border:1px solid #c7cbd1}header{padding:13px 20px;background:#e8ebef;color:#1c2839;font-size:19px;font-weight:bold}.path{font-size:14px;color:#49576b;margin-top:5px}pre{margin:0;padding:14px 16px;font-family:Consolas,monospace;font-size:16px;line-height:1.3;color:#182333;white-space:pre-wrap;overflow-wrap:anywhere}.n{color:#768499;user-select:none}</style><main><header>Pemeriksaan Kondisi dan Dokumen<div class="path">backend/src/server.js · baris 327–335</div></header><pre><span class="n"> 327</span>  app.get(&#x27;/api/rentals&#x27;, requireAuth, requireRoles(&#x27;CUSTOMER&#x27;, &#x27;STAFF&#x27;, &#x27;RENTAL_ADMIN&#x27;), asyncRoute(async (request, response) =&gt; {
+<span class="n"> 328</span>    const rentals = await listRentals(request.actor);
+<span class="n"> 329</span>    response.json({ rentals: request.actor.role === &#x27;STAFF&#x27; ? rentals.map(staffRental) : rentals });
+<span class="n"> 330</span>  }));
+<span class="n"> 331</span>  
+<span class="n"> 332</span>  app.get(&#x27;/api/rentals/:id/inspections&#x27;, requireAuth, requireRoles(&#x27;CUSTOMER&#x27;, &#x27;STAFF&#x27;, &#x27;RENTAL_ADMIN&#x27;), asyncRoute(async (request, response) =&gt; {
+<span class="n"> 333</span>    response.set(&#x27;Cache-Control&#x27;, &#x27;private, no-store&#x27;);
+<span class="n"> 334</span>    response.json(await getRentalInspections(request.actor, request.params.id));
+<span class="n"> 335</span>  }));</pre></main></html>

@@ -1,0 +1,26 @@
+meta {
+  name: BB-069 Memverifikasi pelanggan
+  type: http
+  seq: 69
+}
+
+patch {
+  url: {{baseUrl}}/admin/customers/{{registeredId}}/verification
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{centralToken}}
+}
+
+body:json {
+  {
+    "status": "VERIFIED"
+  }
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+  test('Perilaku BB-069', function() { expect(res.body.customer.verificationStatus).to.equal('VERIFIED'); });
+}

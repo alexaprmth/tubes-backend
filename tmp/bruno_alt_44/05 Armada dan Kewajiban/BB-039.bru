@@ -1,0 +1,23 @@
+meta {
+  name: BB-039 Membatalkan jadwal perawatan
+  type: http
+  seq: 39
+}
+
+post {
+  url: {{baseUrl}}/maintenance/{{maintenanceId}}/cancel
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {}
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+}

@@ -1,0 +1,27 @@
+meta {
+  name: BB-006 Login RENTAL_ADMIN
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/auth/demo-login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "admin@balimove.demo",
+    "password": "demo123"
+  }
+}
+
+script:post-response {
+  if (res.status === 200) bru.setVar('adminToken', res.body.accessToken);
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+  test('Perilaku BB-006', function() { expect(res.body.user.role).to.equal('RENTAL_ADMIN'); });
+}

@@ -20,7 +20,7 @@ test('internal HTTP checkout, approval/refunds, placeholder inspections, GPS gat
   // Central administration has no access to the rental's operational records or actions.
   for (const [method,path] of [
     ['GET','/reservations'],['GET','/rentals'],['GET','/rentals/example/inspections'],
-    ['GET','/payment-orders'],['GET','/admin/summary'],['GET','/admin/master'],
+    ['GET','/payment-orders'],['GET','/rental/revenue-share'],['GET','/admin/summary'],['GET','/admin/master'],
     ['GET','/admin/fleet'],['GET','/admin/gps/diagnostics'],['GET','/maintenance'],
     ['GET','/vehicle-obligations'],['GET','/tracking/vehicles'],['GET','/vehicles/example/locations'],
     ['POST','/reservations'],['POST','/reservations/example/payments/simulate'],
@@ -76,8 +76,10 @@ test('internal HTTP checkout, approval/refunds, placeholder inspections, GPS gat
   assert.equal((await req(`/admin/companies/${rental.companyId}/agreements`,central,{notes:'Retry'},201)).agreement.id,request.id);
   const pdf='data:application/pdf;base64,'+Buffer.from('%PDF-1.4\nsynthetic test\n%%EOF').toString('base64');
   const upload={documentDataUrl:pdf,stampType:'PHYSICAL',bothPartiesSigned:true,signedAt:today,expiresAt:'2099-01-01'};
-  const uploaded=await req(`/rental/gps-agreements/${request.id}/document`,admin,upload);
-  await patch(`/admin/gps-agreements/${request.id}`,{status:'ACTIVE',reviewed:true,reviewedSha256:uploaded.documentMetadata.sha256});
+  await req(`/rental/gps-agreements/${request.id}/document`,admin,upload,400);
+  const uploaded=await req(`/rental/gps-agreements/${request.id}/document`,admin,{...upload,shareTermsConfirmed:true});
+  await patch(`/admin/gps-agreements/${request.id}`,{status:'ACTIVE',reviewed:true,reviewedSha256:uploaded.documentMetadata.sha256},409);
+  await patch(`/admin/gps-agreements/${request.id}`,{status:'ACTIVE',reviewed:true,shareTermsReviewed:true,reviewedSha256:uploaded.documentMetadata.sha256});
   await req(`/rentals/${rental.id}/return`,admin,{actualReturnDate:today,damageItems:[{type:'Placeholder assessment',amount:second.depositAmount+300000}]});
   const returned=(await req('/rentals',customer)).rentals.find(r=>r.id===rental.id);
   const dispute=(await req(`/fines/${returned.fine.id}/disputes`,customer,{reason:'Review amount'},201)).dispute;
@@ -87,6 +89,10 @@ test('internal HTTP checkout, approval/refunds, placeholder inspections, GPS gat
   await req(`/rentals/${rental.id}/refund/confirm`,admin,{});assert.equal((await req('/rentals',customer)).rentals.find(r=>r.id===rental.id).status,'COMPLETED');
   const maintenance=(await req('/maintenance',admin,{vehicleId:'veh-avanza',type:'REPAIR'},201)).maintenance;await req(`/maintenance/${maintenance.id}/complete`,admin,{});
   const clean=await reserve();await paid(clean);const cleanRental=(await req(`/reservations/${clean.id}/handover`,admin,{})).rental;await req(`/rentals/${cleanRental.id}/return`,admin,{});
+  const shares=(await req('/rental/revenue-share',admin)).entries;
+  const rentShare=shares.find(item=>item.reservationId===clean.id&&item.kind==='RENT');
+  assert.equal(rentShare.baseAmount,clean.rentalAmount);assert.equal(rentShare.platformAmount,Math.trunc(clean.rentalAmount/10));
+  await req('/rental/revenue-share',customer,undefined,403);
   const approved=await req(`/rentals/${cleanRental.id}/refund/confirm`,admin,{});assert.equal(approved.rental.status,'RETURN_PENDING_REVIEW');
   await req(`/rentals/${cleanRental.id}/refund/paid`,admin,{reference:'DEPOSIT-TEST'});assert.equal((await req('/rentals',customer)).rentals.find(r=>r.id===cleanRental.id).status,'COMPLETED');
   const branch=(await req('/admin/master/branches',admin,{name:'Synthetic Branch',address:'Placeholder address',latitude:-8.68,longitude:115.21},201)).record;

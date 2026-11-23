@@ -1,0 +1,20 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><style>body{margin:0;background:#f0f2f5;font-family:Arial,sans-serif}main{margin:18px auto;width:1000px;background:white;border:1px solid #c7cbd1}header{padding:13px 20px;background:#e8ebef;color:#1c2839;font-size:19px;font-weight:bold}.path{font-size:14px;color:#49576b;margin-top:5px}pre{margin:0;padding:14px 16px;font-family:Consolas,monospace;font-size:16px;line-height:1.3;color:#182333;white-space:pre-wrap;overflow-wrap:anywhere}.n{color:#768499;user-select:none}</style><main><header>Autentikasi dan Pembatasan Hak Akses<div class="path">backend/src/auth.js · baris 96–115</div></header><pre><span class="n">  96</span>  export const requireAuth = async (request, response, next) =&gt; {
+<span class="n">  97</span>    try {
+<span class="n">  98</span>      const actor = await resolveActor(request);
+<span class="n">  99</span>      if(!actor) return response.status(401).json({message:&#x27;Akses tidak diizinkan. Silakan masuk.&#x27;});
+<span class="n"> 100</span>      request.actor=actor;return next();
+<span class="n"> 101</span>    }catch(error){return next(error);}
+<span class="n"> 102</span>  };
+<span class="n"> 103</span>  
+<span class="n"> 104</span>  export const requireRoles = (...roles) =&gt; (
+<span class="n"> 105</span>    (request, response, next) =&gt; {
+<span class="n"> 106</span>      if (!roles.includes(request.actor?.role)) {
+<span class="n"> 107</span>        return response.status(403).json({
+<span class="n"> 108</span>          message: &#x27;Peran akun ini tidak memiliki akses ke bagian tersebut.&#x27;
+<span class="n"> 109</span>        });
+<span class="n"> 110</span>      }
+<span class="n"> 111</span>  
+<span class="n"> 112</span>      return next();
+<span class="n"> 113</span>    }
+<span class="n"> 114</span>  );
+<span class="n"> 115</span>  </pre></main></html>

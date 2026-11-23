@@ -1,0 +1,32 @@
+meta {
+  name: BB-046 Registrasi pelanggan demo
+  type: http
+  seq: 46
+}
+
+post {
+  url: {{baseUrl}}/auth/register
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "name": "Pelanggan Uji Bruno",
+    "email": "bruno.customer@example.test",
+    "password": "demo123",
+    "phone": "081299999999",
+    "address": "Denpasar",
+    "ktpNumber": "5171010101019999",
+    "simNumber": "SIM-QA-9999"
+  }
+}
+
+script:post-response {
+  if (res.status === 201) bru.setVar('registeredId', res.body.user.id);
+}
+
+tests {
+  test('HTTP 201', function() { expect(res.status).to.equal(201); });
+  test('Perilaku BB-046', function() { expect(res.body.user.role).to.equal('CUSTOMER'); expect(res.body.user.verificationStatus).to.equal('PENDING'); });
+}

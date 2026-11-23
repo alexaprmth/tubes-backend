@@ -1,0 +1,34 @@
+meta {
+  name: BB-091 Menolak draf MoU kedua
+  type: http
+  seq: 91
+}
+
+post {
+  url: {{baseUrl}}/rental/gps-agreements/{{agreementId}}/online-simulation
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {
+    "termsVersion": "{{termsVersion}}",
+    "termsHash": "{{termsHash}}",
+    "consents": {
+      "terms": true,
+      "authority": true,
+      "privacy": true,
+      "simulation": true
+    },
+    "includeSimulatedMeterai": true,
+    "expiresAt": "2099-01-01"
+  }
+}
+
+tests {
+  test('HTTP 409', function() { expect(res.status).to.equal(409); });
+}

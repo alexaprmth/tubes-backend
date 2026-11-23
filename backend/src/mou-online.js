@@ -7,7 +7,7 @@ import { demoState } from './data/demoData.js';
 
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 export const onlineTerms = Object.freeze({
-  version: 'ACADEMIC-MOU-2026-10-14-v2',
+  version: 'ACADEMIC-MOU-2026-11-23-v3',
   title: 'Ketentuan Draf MoU Online',
   clauses: [
     { title: 'Tujuan kerja sama', text: 'TransRent membantu pengelolaan armada, reservasi, serah terima, pemeriksaan, pengembalian, denda/pengembalian dana, dan GPS untuk kebutuhan demonstrasi akademik.' },
@@ -15,6 +15,7 @@ export const onlineTerms = Object.freeze({
     { title: 'GPS dan privasi', text: 'Lokasi dipakai untuk operasional dan pengamanan kendaraan dalam rental yang sah. Pelanggan hanya dapat melihat GPS rental aktif miliknya. Pemilik menjelaskan penggunaan GPS kepada pelanggan/pengemudi dan memastikan dasar pemrosesan data yang sah.' },
     { title: 'Pelindungan data', text: 'Identitas, kontak, dokumen, dan lokasi dibatasi untuk pihak yang memerlukan. Dasar pemrosesan, masa simpan, penghapusan, penanganan hak subjek data, dan insiden harus disepakati sebelum penggunaan produksi. Persetujuan pemilik bukan persetujuan seluruh pelanggan.' },
     { title: 'Pembayaran dan biaya', text: 'Mode akademik tidak memproses pembayaran, pengembalian dana, atau pembelian meterai nyata. Tidak ada pembelian meterai atau penarikan biaya nyata dalam alur ini. Hubungan sewa dan penyelesaian denda dengan pelanggan memerlukan perjanjian sewa tersendiri.' },
+    { title: 'Bagi hasil', text: 'Untuk perjanjian ini, perusahaan rental memperoleh 90% dan TransRent 10% dari biaya sewa dan denda yang telah menjadi hak setelah penyelesaian. Deposit jaminan tidak menjadi dasar bagi hasil. Denda yang diselesaikan menggunakan deposit dihitung sekali sebagai denda, bukan sebagai deposit. Pengembalian biaya sewa mengurangi dasar perhitungan. Sistem mencatat perhitungan; pembayaran antar pihak dilakukan terpisah tanpa transfer otomatis.' },
     { title: 'Masa berlaku dan perubahan', text: 'Periode draf mengikuti tanggal yang dipilih. Perubahan perjanjian harus disepakati kedua pihak; draf ini menunggu MoU final yang telah ditandatangani dan diunggah.' },
     { title: 'Persetujuan akun', text: 'Checkbox mencatat tindakan persetujuan akun pada versi ketentuan ini. Nama akun dan ruang meterai Rp10.000 bukan tanda tangan elektronik tersertifikasi atau e-Meterai asli. Dokumen ini tidak mengaktifkan MoU resmi atau izin GPS.' }
   ],

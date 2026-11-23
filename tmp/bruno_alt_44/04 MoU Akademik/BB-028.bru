@@ -1,0 +1,26 @@
+meta {
+  name: BB-028 Admin pusat menyetujui review akademik
+  type: http
+  seq: 28
+}
+
+post {
+  url: {{baseUrl}}/admin/gps-agreements/{{agreementId}}/academic-approve
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{centralToken}}
+}
+
+body:json {
+  {
+    "receiptId": "{{receiptId}}"
+  }
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+  test('Perilaku BB-028', function() { expect(res.body.review.status).to.equal('APPROVED'); });
+}

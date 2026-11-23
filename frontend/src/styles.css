@@ -755,6 +755,22 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--blue); }
   .rental-inspection-actions .small-button { width: 100%; }
 }
 .invite-form-panel { max-width: 880px; }
+.revenue-summary, .revenue-entry-values { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.revenue-summary { margin-top: 16px; }
+.revenue-summary > div { min-width: 0; padding: 12px; border-radius: 9px; background: #f4f6fb; }
+.revenue-summary span, .revenue-summary strong, .revenue-entry-values span, .revenue-entry-values strong { display: block; overflow-wrap: anywhere; }
+.revenue-summary span, .revenue-entry-values span { color: var(--muted); font-size: 11px; }
+.revenue-summary strong, .revenue-entry-values strong { margin-top: 4px; color: var(--ink); font-size: 13px; }
+.revenue-entries { margin-top: 14px; }
+.revenue-entry { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 16px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); }
+.revenue-entry-heading { min-width: 0; }
+.revenue-entry-heading strong, .revenue-entry-heading small { display: block; }
+.revenue-entry-heading strong { font-size: 12px; }
+.revenue-entry-heading small { margin-top: 4px; color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .revenue-entry { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .revenue-summary, .revenue-entry-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .invite-form-panel .panel-copy { margin-bottom: 1.25rem; }
 .invite-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .invite-row-main { display: flex; align-items: flex-start; gap: .8rem; min-width: 0; }

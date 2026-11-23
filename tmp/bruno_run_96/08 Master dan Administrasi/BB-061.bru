@@ -1,0 +1,28 @@
+meta {
+  name: BB-061 Menolak koordinat cabang invalid
+  type: http
+  seq: 61
+}
+
+post {
+  url: {{baseUrl}}/admin/master/branches
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {
+    "name": "Cabang Uji",
+    "address": "Denpasar",
+    "latitude": -999,
+    "longitude": 115
+  }
+}
+
+tests {
+  test('HTTP 400', function() { expect(res.status).to.equal(400); });
+}

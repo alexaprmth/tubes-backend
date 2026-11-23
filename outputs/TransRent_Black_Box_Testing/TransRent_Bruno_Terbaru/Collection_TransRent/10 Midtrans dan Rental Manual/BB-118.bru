@@ -1,0 +1,28 @@
+meta {
+  name: BB-118 Menyesuaikan sengketa denda
+  type: http
+  seq: 118
+}
+
+post {
+  url: {{baseUrl}}/disputes/{{disputeId}}/resolve
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {
+    "decision": "ADJUSTED",
+    "amount": 600000,
+    "notes": "Hasil pemeriksaan"
+  }
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+  test('Perilaku BB-118', function() { expect(res.body.dispute.status).to.equal('ADJUSTED'); });
+}

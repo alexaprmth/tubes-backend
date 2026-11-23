@@ -1,0 +1,25 @@
+meta {
+  name: BB-032 Menolak akses foto lintas perusahaan
+  type: http
+  seq: 32
+}
+
+put {
+  url: {{baseUrl}}/admin/vehicles/veh-nmax/photo
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+  }
+}
+
+tests {
+  test('HTTP 403', function() { expect(res.status).to.equal(403); });
+}

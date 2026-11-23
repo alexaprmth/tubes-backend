@@ -1,0 +1,39 @@
+meta {
+  name: BB-024 Membuat draf MoU akademik
+  type: http
+  seq: 24
+}
+
+post {
+  url: {{baseUrl}}/rental/gps-agreements/{{agreementId}}/online-simulation
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {
+    "termsVersion": "{{termsVersion}}",
+    "termsHash": "{{termsHash}}",
+    "consents": {
+      "terms": true,
+      "authority": true,
+      "privacy": true,
+      "simulation": true
+    },
+    "includeSimulatedMeterai": true,
+    "expiresAt": "2099-01-01"
+  }
+}
+
+script:post-response {
+  if (res.status === 201) bru.setVar('receiptId', res.body.simulation.receiptId);
+}
+
+tests {
+  test('HTTP 201', function() { expect(res.status).to.equal(201); });
+  test('Perilaku BB-024', function() { expect(res.body.simulation.mode).to.equal('ACADEMIC_SIMULATION'); });
+}

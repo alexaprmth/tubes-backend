@@ -1,0 +1,19 @@
+meta {
+  name: BB-088 Mengunduh template MoU
+  type: http
+  seq: 88
+}
+
+get {
+  url: {{baseUrl}}/mou/templates/mou-transrent-digital.pdf
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+}

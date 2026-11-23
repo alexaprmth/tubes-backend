@@ -1,0 +1,16 @@
+meta {
+  name: BB-049 Menampilkan perusahaan
+  type: http
+  seq: 49
+}
+
+get {
+  url: {{baseUrl}}/companies
+  body: none
+  auth: none
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+  test('Perilaku BB-049', function() { expect(res.body.companies).to.be.an('array'); });
+}

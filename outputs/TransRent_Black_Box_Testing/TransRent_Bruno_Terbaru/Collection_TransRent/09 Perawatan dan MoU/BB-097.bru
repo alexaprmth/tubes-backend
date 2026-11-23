@@ -1,0 +1,19 @@
+meta {
+  name: BB-097 Mengunduh draf MoU akademik
+  type: http
+  seq: 97
+}
+
+get {
+  url: {{baseUrl}}/gps-agreements/{{agreementId}}/online-simulation/document
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+}

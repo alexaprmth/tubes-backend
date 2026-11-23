@@ -1,0 +1,30 @@
+meta {
+  name: BB-116 Mengajukan sengketa denda
+  type: http
+  seq: 116
+}
+
+post {
+  url: {{baseUrl}}/fines/{{fineId}}/disputes
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{customerToken}}
+}
+
+body:json {
+  {
+    "reason": "Mohon periksa nominal"
+  }
+}
+
+script:post-response {
+  if (res.status === 201) bru.setVar('disputeId', res.body.dispute.id);
+}
+
+tests {
+  test('HTTP 201', function() { expect(res.status).to.equal(201); });
+  test('Perilaku BB-116', function() { expect(res.body.dispute.status).to.equal('OPEN'); });
+}

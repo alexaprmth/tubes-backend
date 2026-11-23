@@ -1,0 +1,32 @@
+meta {
+  name: BB-099 Membuat reservasi alur handover
+  type: http
+  seq: 99
+}
+
+post {
+  url: {{baseUrl}}/reservations
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{customerToken}}
+}
+
+body:json {
+  {
+    "vehicleId": "veh-avanza",
+    "startDate": "{{startDate}}",
+    "endDate": "{{endDate}}"
+  }
+}
+
+script:post-response {
+  if (res.status === 201) bru.setVar('reservationId', res.body.reservation.id);
+}
+
+tests {
+  test('HTTP 201', function() { expect(res.status).to.equal(201); });
+  test('Perilaku BB-099', function() { expect(res.body.reservation.status).to.equal('PENDING_PAYMENT'); });
+}

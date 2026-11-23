@@ -1,0 +1,16 @@
+meta {
+  name: BB-052 Memfilter sepeda motor
+  type: http
+  seq: 52
+}
+
+get {
+  url: {{baseUrl}}/branches/search?latitude=-8.6884&longitude=115.2631&startDate={{startDate}}&endDate={{endDate}}&type=MOTORCYCLE
+  body: none
+  auth: none
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+  test('Perilaku BB-052', function() { expect(res.body.results.every(x=>x.type==='MOTORCYCLE')).to.equal(true); });
+}

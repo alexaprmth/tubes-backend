@@ -1,0 +1,19 @@
+meta {
+  name: BB-018 Customer tidak melihat bagi hasil
+  type: http
+  seq: 18
+}
+
+get {
+  url: {{baseUrl}}/rental/revenue-share
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{customerToken}}
+}
+
+tests {
+  test('HTTP 403', function() { expect(res.status).to.equal(403); });
+}

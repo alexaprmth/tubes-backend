@@ -1,0 +1,15 @@
+meta {
+  name: BB-009 Profil tanpa autentikasi
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseUrl}}/auth/me
+  body: none
+  auth: none
+}
+
+tests {
+  test('HTTP 401', function() { expect(res.status).to.equal(401); });
+}

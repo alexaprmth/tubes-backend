@@ -1,0 +1,23 @@
+meta {
+  name: BB-103 Customer tidak melakukan handover
+  type: http
+  seq: 103
+}
+
+post {
+  url: {{baseUrl}}/reservations/{{reservationId}}/handover
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{customerToken}}
+}
+
+body:json {
+  {}
+}
+
+tests {
+  test('HTTP 403', function() { expect(res.status).to.equal(403); });
+}

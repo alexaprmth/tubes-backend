@@ -1,0 +1,25 @@
+meta {
+  name: BB-098 Menolak signature webhook palsu
+  type: http
+  seq: 98
+}
+
+post {
+  url: {{baseUrl}}/webhooks/midtrans
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "order_id": "FAKE",
+    "status_code": "200",
+    "gross_amount": "10000.00",
+    "signature_key": "invalid",
+    "transaction_status": "settlement"
+  }
+}
+
+tests {
+  test('HTTP 401', function() { expect(res.status).to.equal(401); });
+}

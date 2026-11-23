@@ -1,0 +1,26 @@
+meta {
+  name: BB-036 Menolak pembayaran kewajiban ulang
+  type: http
+  seq: 36
+}
+
+patch {
+  url: {{baseUrl}}/vehicle-obligations/{{obligationId}}
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {
+    "status": "PAID",
+    "paidDate": "2026-01-01"
+  }
+}
+
+tests {
+  test('HTTP 409', function() { expect(res.status).to.equal(409); });
+}

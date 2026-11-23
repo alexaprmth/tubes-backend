@@ -1,0 +1,29 @@
+meta {
+  name: BB-123 Checkout reservasi refund Sandbox
+  type: http
+  seq: 123
+}
+
+post {
+  url: {{baseUrl}}/reservations/{{cleanReservationId}}/checkout
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{customerToken}}
+}
+
+body:json {
+  {}
+}
+
+script:post-response {
+  if (res.status === 200) bru.setVar('cleanOrderId', res.body.order.id);
+  if (res.status === 200) bru.setVar('cleanRedirectUrl', res.body.checkout.redirectUrl);
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+  test('Perilaku BB-123', function() { expect(res.body.checkout.redirectUrl).to.be.a('string'); });
+}

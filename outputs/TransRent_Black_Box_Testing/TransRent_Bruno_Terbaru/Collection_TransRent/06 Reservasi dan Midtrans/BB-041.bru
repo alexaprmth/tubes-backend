@@ -1,0 +1,23 @@
+meta {
+  name: BB-041 Menolak reservasi oleh staff
+  type: http
+  seq: 41
+}
+
+post {
+  url: {{baseUrl}}/reservations
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{staffToken}}
+}
+
+body:json {
+  {}
+}
+
+tests {
+  test('HTTP 403', function() { expect(res.status).to.equal(403); });
+}

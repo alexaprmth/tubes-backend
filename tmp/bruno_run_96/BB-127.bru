@@ -1,0 +1,24 @@
+meta {
+  name: BB-127 Konfirmasi refund deposit
+  type: http
+  seq: 127
+}
+
+post {
+  url: {{baseUrl}}/rentals/{{cleanRentalId}}/refund/confirm
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {}
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+  test('Perilaku BB-127', function() { expect(res.body.rental.status).to.equal('COMPLETED'); });
+}

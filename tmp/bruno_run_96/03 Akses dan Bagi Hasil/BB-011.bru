@@ -1,0 +1,19 @@
+meta {
+  name: BB-011 Customer tidak mengakses master
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/admin/master
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{customerToken}}
+}
+
+tests {
+  test('HTTP 403', function() { expect(res.status).to.equal(403); });
+}

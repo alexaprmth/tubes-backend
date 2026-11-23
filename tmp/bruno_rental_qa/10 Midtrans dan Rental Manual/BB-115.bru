@@ -1,0 +1,20 @@
+meta {
+  name: BB-115 Membaca settlement rental
+  type: http
+  seq: 115
+}
+
+get {
+  url: {{baseUrl}}/rentals
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{customerToken}}
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+  test('Perilaku BB-115', function() { expect(res.body.rentals).to.be.an('array'); });
+}

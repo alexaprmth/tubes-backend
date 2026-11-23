@@ -1,0 +1,26 @@
+meta {
+  name: BB-065 Menolak kode GPS duplikat
+  type: http
+  seq: 65
+}
+
+post {
+  url: {{baseUrl}}/admin/master/devices
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {
+    "deviceCode": "BRUNO-GPS",
+    "status": "READY"
+  }
+}
+
+tests {
+  test('HTTP 409', function() { expect(res.status).to.equal(409); });
+}

@@ -1,0 +1,27 @@
+meta {
+  name: BB-005 Login STAFF
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/auth/demo-login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "staff@balimove.demo",
+    "password": "demo123"
+  }
+}
+
+script:post-response {
+  if (res.status === 200) bru.setVar('staffToken', res.body.accessToken);
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+  test('Perilaku BB-005', function() { expect(res.body.user.role).to.equal('STAFF'); });
+}

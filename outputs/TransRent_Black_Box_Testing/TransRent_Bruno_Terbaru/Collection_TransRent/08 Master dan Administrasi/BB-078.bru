@@ -1,0 +1,27 @@
+meta {
+  name: BB-078 Mengundang admin rental demo
+  type: http
+  seq: 78
+}
+
+post {
+  url: {{baseUrl}}/admin/companies/{{createdCompanyId}}/admin-invite
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{centralToken}}
+}
+
+body:json {
+  {
+    "name": "PIC Bruno",
+    "email": "bruno.invite@example.test"
+  }
+}
+
+tests {
+  test('HTTP 201', function() { expect(res.status).to.equal(201); });
+  test('Perilaku BB-078', function() { expect(res.body.invitation).to.be.an('object'); });
+}

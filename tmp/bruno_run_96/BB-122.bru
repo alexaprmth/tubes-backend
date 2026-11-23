@@ -1,0 +1,32 @@
+meta {
+  name: BB-122 Membuat reservasi untuk refund deposit
+  type: http
+  seq: 122
+}
+
+post {
+  url: {{baseUrl}}/reservations
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{customerToken}}
+}
+
+body:json {
+  {
+    "vehicleId": "veh-vario",
+    "startDate": "{{startDate}}",
+    "endDate": "{{endDate}}"
+  }
+}
+
+script:post-response {
+  if (res.status === 201) bru.setVar('cleanReservationId', res.body.reservation.id);
+}
+
+tests {
+  test('HTTP 201', function() { expect(res.status).to.equal(201); });
+  test('Perilaku BB-122', function() { expect(res.body.reservation.status).to.equal('PENDING_PAYMENT'); });
+}

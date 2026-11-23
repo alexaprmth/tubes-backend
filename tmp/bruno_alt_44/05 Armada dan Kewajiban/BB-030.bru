@@ -1,0 +1,40 @@
+meta {
+  name: BB-030 Membuat kendaraan uji
+  type: http
+  seq: 30
+}
+
+post {
+  url: {{baseUrl}}/admin/master/vehicles
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {
+    "name": "Mobil Uji Bruno",
+    "plateNumber": "BRUNO 888",
+    "type": "CAR",
+    "branchId": "branch-kuta",
+    "gpsDeviceId": "",
+    "transmission": "Automatic",
+    "seats": 4,
+    "year": 2024,
+    "pricePerDay": 100000,
+    "deposit": 200000,
+    "status": "AVAILABLE"
+  }
+}
+
+script:post-response {
+  if (res.status === 201) bru.setVar('vehicleId', res.body.record.id);
+}
+
+tests {
+  test('HTTP 201', function() { expect(res.status).to.equal(201); });
+  test('Perilaku BB-030', function() { expect(res.body.record.id).to.be.a('string'); });
+}

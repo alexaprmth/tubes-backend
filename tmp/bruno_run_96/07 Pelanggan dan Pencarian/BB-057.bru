@@ -1,0 +1,20 @@
+meta {
+  name: BB-057 Daftar reservasi customer
+  type: http
+  seq: 57
+}
+
+get {
+  url: {{baseUrl}}/reservations
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{customerToken}}
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+  test('Perilaku BB-057', function() { expect(res.body.reservations).to.be.an('array'); });
+}

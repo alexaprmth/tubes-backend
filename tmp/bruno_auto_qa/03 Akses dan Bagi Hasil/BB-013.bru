@@ -1,0 +1,19 @@
+meta {
+  name: BB-013 Admin pusat tidak mengakses reservasi
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{baseUrl}}/reservations
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{centralToken}}
+}
+
+tests {
+  test('HTTP 403', function() { expect(res.status).to.equal(403); });
+}

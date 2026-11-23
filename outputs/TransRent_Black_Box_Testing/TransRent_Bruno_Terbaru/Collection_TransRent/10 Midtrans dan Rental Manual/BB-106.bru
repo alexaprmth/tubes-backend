@@ -1,0 +1,23 @@
+meta {
+  name: BB-106 Menolak handover berulang
+  type: http
+  seq: 106
+}
+
+post {
+  url: {{baseUrl}}/reservations/{{reservationId}}/handover
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {}
+}
+
+tests {
+  test('HTTP 409', function() { expect(res.status).to.equal(409); });
+}

@@ -1,0 +1,23 @@
+meta {
+  name: BB-060 Menolak jenis master tidak dikenal
+  type: http
+  seq: 60
+}
+
+post {
+  url: {{baseUrl}}/admin/master/unknown
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {}
+}
+
+tests {
+  test('HTTP 400', function() { expect(res.status).to.equal(400); });
+}

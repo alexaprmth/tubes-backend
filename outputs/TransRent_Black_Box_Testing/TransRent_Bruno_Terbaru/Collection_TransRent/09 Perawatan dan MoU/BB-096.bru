@@ -1,0 +1,19 @@
+meta {
+  name: BB-096 Customer tidak mengunduh MoU final
+  type: http
+  seq: 96
+}
+
+get {
+  url: {{baseUrl}}/gps-agreements/{{agreementId}}/document
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{customerToken}}
+}
+
+tests {
+  test('HTTP 403', function() { expect(res.status).to.equal(403); });
+}

@@ -1,0 +1,19 @@
+meta {
+  name: BB-080 Customer tidak mengakses undangan
+  type: http
+  seq: 80
+}
+
+get {
+  url: {{baseUrl}}/admin/invitations
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{customerToken}}
+}
+
+tests {
+  test('HTTP 403', function() { expect(res.status).to.equal(403); });
+}

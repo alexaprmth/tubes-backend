@@ -1,0 +1,29 @@
+meta {
+  name: BB-044 Membuat checkout Midtrans Sandbox
+  type: http
+  seq: 44
+}
+
+post {
+  url: {{baseUrl}}/reservations/{{reservationId}}/checkout
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{customerToken}}
+}
+
+body:json {
+  {}
+}
+
+script:post-response {
+  if (res.status === 200) bru.setVar('orderId', res.body.order.id);
+  if (res.status === 200) bru.setVar('redirectUrl', res.body.checkout.redirectUrl);
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+  test('Perilaku BB-044', function() { expect(res.body.checkout.redirectUrl).to.be.a('string'); });
+}

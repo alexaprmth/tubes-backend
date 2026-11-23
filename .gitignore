@@ -4,3 +4,4 @@ dist
 .env.local
 backend/.env
 frontend/.env
+outputs\Proposal_Backend_Black_Box

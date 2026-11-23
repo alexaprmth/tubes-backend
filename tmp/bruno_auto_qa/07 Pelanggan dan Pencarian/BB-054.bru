@@ -1,0 +1,27 @@
+meta {
+  name: BB-054 Menolak periode yang sama
+  type: http
+  seq: 54
+}
+
+post {
+  url: {{baseUrl}}/reservations
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{customerToken}}
+}
+
+body:json {
+  {
+    "vehicleId": "veh-vario",
+    "startDate": "{{startDate}}",
+    "endDate": "{{startDate}}"
+  }
+}
+
+tests {
+  test('HTTP 400', function() { expect(res.status).to.equal(400); });
+}

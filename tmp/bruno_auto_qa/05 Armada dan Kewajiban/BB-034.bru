@@ -1,0 +1,35 @@
+meta {
+  name: BB-034 Mencatat kewajiban kendaraan
+  type: http
+  seq: 34
+}
+
+post {
+  url: {{baseUrl}}/vehicle-obligations
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {
+    "vehicleId": "{{vehicleId}}",
+    "category": "TAX",
+    "title": "Pajak uji",
+    "dueDate": "2099-01-15",
+    "amount": 150000,
+    "notes": ""
+  }
+}
+
+script:post-response {
+  if (res.status === 201) bru.setVar('obligationId', res.body.obligation.id);
+}
+
+tests {
+  test('HTTP 201', function() { expect(res.status).to.equal(201); });
+  test('Perilaku BB-034', function() { expect(res.body.obligation.status).to.equal('PENDING'); });
+}

@@ -1,0 +1,23 @@
+meta {
+  name: BB-108 GPS tanpa token ditolak
+  type: http
+  seq: 108
+}
+
+post {
+  url: {{baseUrl}}/tracking/location
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "deviceId": "GPS-AVANZA-01",
+    "latitude": -8.68,
+    "longitude": 115.21
+  }
+}
+
+tests {
+  test('HTTP 401', function() { expect(res.status).to.equal(401); });
+}

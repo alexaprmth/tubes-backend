@@ -1,0 +1,287 @@
+[
+  {
+    "iterationIndex": 0,
+    "results": [
+      {
+        "test": {
+          "filename": "02 Login\\BB-004.bru"
+        },
+        "request": {
+          "method": "POST",
+          "url": "http://127.0.0.1:4210/api/auth/demo-login",
+          "headers": {},
+          "data": "{\n  \"email\": \"customer@transrent.demo\",\n  \"password\": \"demo123\"\n}"
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "headers": {},
+          "data": {
+            "user": {
+              "id": "usr-customer",
+              "email": "customer@transrent.demo",
+              "name": "Jeremy Customer",
+              "role": "CUSTOMER",
+              "companyId": null,
+              "branchId": null,
+              "verificationStatus": "VERIFIED",
+              "phone": "081234567890",
+              "address": "Denpasar, Bali",
+              "ktpNumber": "5171********0001",
+              "simNumber": "B****0001",
+              "ktpDocument": "demo-ktp.jpg",
+              "simDocument": "demo-sim.jpg"
+            },
+            "accessToken": "demo:customer@transrent.demo"
+          },
+          "url": "http://127.0.0.1/api/auth/demo-login",
+          "responseTime": 24,
+          "duration": 24,
+          "size": 380
+        },
+        "error": null,
+        "status": "pass",
+        "assertionResults": [],
+        "testResults": [
+          {
+            "description": "HTTP 200",
+            "status": "pass",
+            "uid": "wODC5ROhQV1Bt-SSr7K-k"
+          },
+          {
+            "description": "Perilaku BB-004",
+            "status": "pass",
+            "uid": "b1hVZ_byiglhQ4PLpvEv9"
+          }
+        ],
+        "preRequestTestResults": [],
+        "postResponseTestResults": [],
+        "shouldStopRunnerExecution": false,
+        "runDuration": 0.3615984,
+        "name": "BB-004 Login CUSTOMER",
+        "suitename": "C:\\Kuliah\\SEMESTER 7\\Pemrograman Backend\\transrent-system\\tmp\\bruno_retest_127\\02 Login\\BB-004",
+        "path": "02 Login\\BB-004",
+        "iterationIndex": 0
+      },
+      {
+        "test": {
+          "filename": "02 Login\\BB-006.bru"
+        },
+        "request": {
+          "method": "POST",
+          "url": "http://127.0.0.1:4210/api/auth/demo-login",
+          "headers": {},
+          "data": "{\n  \"email\": \"admin@balimove.demo\",\n  \"password\": \"demo123\"\n}"
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "headers": {},
+          "data": {
+            "user": {
+              "id": "usr-admin-bali",
+              "email": "admin@balimove.demo",
+              "name": "Ayu Pratama",
+              "role": "RENTAL_ADMIN",
+              "companyId": "company-balimove",
+              "branchId": null,
+              "verificationStatus": "VERIFIED"
+            },
+            "accessToken": "demo:admin@balimove.demo"
+          },
+          "url": "http://127.0.0.1/api/auth/demo-login",
+          "responseTime": 4,
+          "duration": 4,
+          "size": 225
+        },
+        "error": null,
+        "status": "pass",
+        "assertionResults": [],
+        "testResults": [
+          {
+            "description": "HTTP 200",
+            "status": "pass",
+            "uid": "CUWD6wky8ablSKfvSQLNt"
+          },
+          {
+            "description": "Perilaku BB-006",
+            "status": "pass",
+            "uid": "me1l_1AHah1IG6tUZyw9l"
+          }
+        ],
+        "preRequestTestResults": [],
+        "postResponseTestResults": [],
+        "shouldStopRunnerExecution": false,
+        "runDuration": 0.216156,
+        "name": "BB-006 Login RENTAL_ADMIN",
+        "suitename": "C:\\Kuliah\\SEMESTER 7\\Pemrograman Backend\\transrent-system\\tmp\\bruno_retest_127\\02 Login\\BB-006",
+        "path": "02 Login\\BB-006",
+        "iterationIndex": 0
+      },
+      {
+        "test": {
+          "filename": "11 Refund Tanpa Denda Manual\\BB-122.bru"
+        },
+        "request": {
+          "method": "POST",
+          "url": "http://127.0.0.1:4210/api/reservations",
+          "headers": {},
+          "data": "{\n  \"vehicleId\": \"veh-vario\",\n  \"startDate\": \"2026-11-23\",\n  \"endDate\": \"2026-11-26\"\n}"
+        },
+        "response": {
+          "status": 201,
+          "statusText": "Created",
+          "headers": {},
+          "data": {
+            "reservation": {
+              "id": "res-mwtcnlzg-qatxm",
+              "customerId": "usr-customer",
+              "companyId": "company-balimove",
+              "branchId": "branch-kuta",
+              "vehicleId": "veh-vario",
+              "startDate": "2026-11-23",
+              "endDate": "2026-11-26",
+              "pickupMode": "PICKUP",
+              "deliveryAddress": null,
+              "deliveryLatitude": null,
+              "deliveryLongitude": null,
+              "recipientPhone": null,
+              "deliveryNotes": null,
+              "deliveryDistanceKm": null,
+              "rentalDays": 3,
+              "rentalAmount": 390000,
+              "depositAmount": 250000,
+              "totalAmount": 640000,
+              "status": "PENDING_PAYMENT",
+              "expiresAt": "2026-11-23T14:47:00.940Z",
+              "createdAt": "2026-11-23T14:17:00.940Z"
+            }
+          },
+          "url": "http://127.0.0.1/api/reservations",
+          "responseTime": 30,
+          "duration": 30,
+          "size": 548
+        },
+        "error": null,
+        "status": "pass",
+        "assertionResults": [],
+        "testResults": [
+          {
+            "description": "HTTP 201",
+            "status": "pass",
+            "uid": "eQsJCWkqD_AZACIUtHIt-"
+          },
+          {
+            "description": "Perilaku BB-122",
+            "status": "pass",
+            "uid": "17aGV9W7qP75K4L1k1T7e"
+          }
+        ],
+        "preRequestTestResults": [],
+        "postResponseTestResults": [],
+        "shouldStopRunnerExecution": false,
+        "runDuration": 0.2502456,
+        "name": "BB-122 Membuat reservasi untuk refund deposit",
+        "suitename": "C:\\Kuliah\\SEMESTER 7\\Pemrograman Backend\\transrent-system\\tmp\\bruno_retest_127\\11 Refund Tanpa Denda Manual\\BB-122",
+        "path": "11 Refund Tanpa Denda Manual\\BB-122",
+        "iterationIndex": 0
+      },
+      {
+        "test": {
+          "filename": "11 Refund Tanpa Denda Manual\\BB-123.bru"
+        },
+        "request": {
+          "method": "POST",
+          "url": "http://127.0.0.1:4210/api/reservations/res-mwtcnlzg-qatxm/checkout",
+          "headers": {},
+          "data": "{}"
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "headers": {},
+          "data": {
+            "order": {
+              "id": "127e454f-bc2b-4ad9-ae07-54c97b44cb8b",
+              "orderNumber": "TRX-1795443421167-1",
+              "purpose": "RESERVATION",
+              "reservationId": "res-mwtcnlzg-qatxm",
+              "customerId": "usr-customer",
+              "companyId": "company-balimove",
+              "amount": 640000,
+              "provider": "MIDTRANS",
+              "status": "PENDING",
+              "expiresAt": "2026-11-23T14:47:00.940Z",
+              "createdAt": "2026-11-23T14:17:01.167Z",
+              "providerOrderId": "TRX-1795443421167-1",
+              "providerStatus": "CHECKOUT_CREATED",
+              "providerPayload": {
+                "providerOrderId": "TRX-1795443421167-1",
+                "providerStatus": "CHECKOUT_CREATED",
+                "token": "61c29e14-c9d4-4d62-a698-9f9c46ac6f04",
+                "redirectUrl": "https://app.sandbox.midtrans.com/snap/v4/redirection/61c29e14-c9d4-4d62-a698-9f9c46ac6f04",
+                "environment": "sandbox"
+              },
+              "providerToken": "61c29e14-c9d4-4d62-a698-9f9c46ac6f04",
+              "providerRedirectUrl": "https://app.sandbox.midtrans.com/snap/v4/redirection/61c29e14-c9d4-4d62-a698-9f9c46ac6f04",
+              "providerEnvironment": "sandbox"
+            },
+            "checkout": {
+              "token": "61c29e14-c9d4-4d62-a698-9f9c46ac6f04",
+              "redirectUrl": "https://app.sandbox.midtrans.com/snap/v4/redirection/61c29e14-c9d4-4d62-a698-9f9c46ac6f04",
+              "environment": "sandbox",
+              "clientKey": null
+            }
+          },
+          "url": "http://127.0.0.1/api/reservations/res-mwtcnlzg-qatxm/checkout",
+          "responseTime": 428,
+          "duration": 428,
+          "size": 1103
+        },
+        "error": null,
+        "status": "pass",
+        "assertionResults": [],
+        "testResults": [
+          {
+            "description": "HTTP 200",
+            "status": "pass",
+            "uid": "q61mR3ztjfVmLTKQVBED7"
+          },
+          {
+            "description": "Perilaku BB-123",
+            "status": "pass",
+            "uid": "41AYlNUzpSy2fmMpSW9sL"
+          }
+        ],
+        "preRequestTestResults": [],
+        "postResponseTestResults": [],
+        "shouldStopRunnerExecution": false,
+        "runDuration": 0.6247112,
+        "name": "BB-123 Checkout reservasi refund Sandbox",
+        "suitename": "C:\\Kuliah\\SEMESTER 7\\Pemrograman Backend\\transrent-system\\tmp\\bruno_retest_127\\11 Refund Tanpa Denda Manual\\BB-123",
+        "path": "11 Refund Tanpa Denda Manual\\BB-123",
+        "iterationIndex": 0
+      }
+    ],
+    "summary": {
+      "totalRequests": 4,
+      "passedRequests": 4,
+      "failedRequests": 0,
+      "errorRequests": 0,
+      "skippedRequests": 0,
+      "skippedByBail": 0,
+      "totalAssertions": 0,
+      "passedAssertions": 0,
+      "failedAssertions": 0,
+      "totalTests": 8,
+      "passedTests": 8,
+      "failedTests": 0,
+      "totalPreRequestTests": 0,
+      "passedPreRequestTests": 0,
+      "failedPreRequestTests": 0,
+      "totalPostResponseTests": 0,
+      "passedPostResponseTests": 0,
+      "failedPostResponseTests": 0
+    }
+  }
+]

@@ -1,0 +1,20 @@
+meta {
+  name: BB-019 Admin pusat melihat total bagi hasil
+  type: http
+  seq: 19
+}
+
+get {
+  url: {{baseUrl}}/admin/revenue-share/summary
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{centralToken}}
+}
+
+tests {
+  test('HTTP 200', function() { expect(res.status).to.equal(200); });
+  test('Perilaku BB-019', function() { expect(Object.keys(res.body.summary)).to.deep.equal(['platformAmount']); expect(res.body.summary.platformAmount).to.be.a('number'); });
+}

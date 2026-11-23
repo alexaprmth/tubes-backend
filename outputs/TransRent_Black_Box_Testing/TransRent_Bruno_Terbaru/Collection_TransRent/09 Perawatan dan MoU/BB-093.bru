@@ -1,0 +1,28 @@
+meta {
+  name: BB-093 Menolak hash review keliru
+  type: http
+  seq: 93
+}
+
+patch {
+  url: {{baseUrl}}/admin/gps-agreements/{{agreementId}}
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{centralToken}}
+}
+
+body:json {
+  {
+    "status": "ACTIVE",
+    "reviewed": true,
+    "shareTermsReviewed": true,
+    "reviewedSha256": "stale-hash"
+  }
+}
+
+tests {
+  test('HTTP 409', function() { expect(res.status).to.equal(409); });
+}

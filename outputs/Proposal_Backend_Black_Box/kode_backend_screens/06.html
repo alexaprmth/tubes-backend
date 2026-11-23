@@ -1,0 +1,19 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><style>body{margin:0;background:#f0f2f5;font-family:Arial,sans-serif}main{margin:18px auto;width:1000px;background:white;border:1px solid #c7cbd1}header{padding:13px 20px;background:#e8ebef;color:#1c2839;font-size:19px;font-weight:bold}.path{font-size:14px;color:#49576b;margin-top:5px}pre{margin:0;padding:14px 16px;font-family:Consolas,monospace;font-size:16px;line-height:1.3;color:#182333;white-space:pre-wrap;overflow-wrap:anywhere}.n{color:#768499;user-select:none}</style><main><header>Pencarian dan Ketersediaan Kendaraan<div class="path">backend/src/data/store.js · baris 666–684</div></header><pre><span class="n"> 666</span>  const searchVehiclesDemo = ({ latitude, longitude, startDate, endDate, type }) =&gt; {
+<span class="n"> 667</span>    const lat = Number(latitude);
+<span class="n"> 668</span>    const lng = Number(longitude);
+<span class="n"> 669</span>    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+<span class="n"> 670</span>      const error = new Error(&#x27;Lokasi customer diperlukan untuk pencarian.&#x27;);
+<span class="n"> 671</span>      error.status = 400;
+<span class="n"> 672</span>      throw error;
+<span class="n"> 673</span>    }
+<span class="n"> 674</span>    const results = demoState.vehicles
+<span class="n"> 675</span>      .filter((vehicle) =&gt; !type || type === &#x27;ALL&#x27; || vehicle.type === type)
+<span class="n"> 676</span>      .filter((vehicle) =&gt; isVehicleAvailable(vehicle.id, startDate, endDate))
+<span class="n"> 677</span>      .map((vehicle) =&gt; {
+<span class="n"> 678</span>        const branch = getBranch(vehicle.branchId);
+<span class="n"> 679</span>        const distance = haversineKm(lat, lng, branch.latitude, branch.longitude);
+<span class="n"> 680</span>        return decorateVehicle(vehicle, distance);
+<span class="n"> 681</span>      })
+<span class="n"> 682</span>      .sort((a, b) =&gt; a.distanceKm - b.distanceKm);
+<span class="n"> 683</span>    return results;
+<span class="n"> 684</span>  };</pre></main></html>

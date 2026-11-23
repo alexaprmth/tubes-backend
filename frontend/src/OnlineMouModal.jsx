@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, downloadFile, addDaysString } from './api.js';
 
+const onlineMouError = (error, submitting = false) => {
+  if (error instanceof TypeError && /fetch|network/i.test(error.message)) {
+    return submitting
+      ? 'Koneksi ke server terputus. Tutup jendela ini dan muat ulang daftar MoU untuk memeriksa apakah draf sudah tersimpan sebelum mencoba lagi.'
+      : 'Tidak dapat terhubung ke server. Pastikan backend berjalan, lalu tutup dan buka kembali jendela ini.';
+  }
+  return error.message;
+};
+
 export default function OnlineMouModal({ agreement, actor, onClose, onCompleted }) {
   const [terms, setTerms] = useState(null);
   const [consents, setConsents] = useState({});
@@ -13,7 +22,7 @@ export default function OnlineMouModal({ agreement, actor, onClose, onCompleted 
     const previous = document.activeElement;
     dialog.current?.focus();
     let alive = true;
-    api('/mou/online-terms').then((result) => { if (alive) setTerms(result); }).catch((err) => { if (alive) setError(err.message); });
+    api('/mou/online-terms').then((result) => { if (alive) setTerms(result); }).catch((err) => { if (alive) setError(onlineMouError(err)); });
     return () => { alive = false; previous?.focus(); };
   }, []);
   const ready = terms && terms.schemaReady && terms.checks.every(({ id }) => consents[id] === true) && meterai && expiresAt;
@@ -30,7 +39,7 @@ export default function OnlineMouModal({ agreement, actor, onClose, onCompleted 
     setBusy(true); setError('');
     try {
       await api(`/rental/gps-agreements/${agreement.id}/online-simulation`, { method: 'POST', body: JSON.stringify({ termsVersion: terms.version, termsHash: terms.termsHash, consents, includeSimulatedMeterai: meterai, expiresAt }) });
-    } catch (err) { setError(err.message); setBusy(false); return; }
+    } catch (err) { setError(onlineMouError(err, true)); setBusy(false); return; }
     // The receipt is already saved; a failed download must not resubmit consent.
     let downloadError = '';
     try { await downloadFile(`/gps-agreements/${agreement.id}/online-simulation/document`, 'mou-online-draf.pdf'); }
@@ -39,7 +48,7 @@ export default function OnlineMouModal({ agreement, actor, onClose, onCompleted 
   };
   return <div className="modal-backdrop"><section className="modal-card online-mou-modal" role="dialog" aria-modal="true" aria-labelledby="online-mou-title" tabIndex={-1} ref={dialog} onKeyDown={keydown}>
     <div className="drawer-header"><div><h2 id="online-mou-title">Draf MoU online</h2><p>{agreement.agreementNumber} · {agreement.companyName}</p></div><button type="button" className="icon-button" aria-label="Tutup jendela" disabled={busy} onClick={onClose}>×</button></div>
-    <div className="notice danger">Draf ini menunggu tanda tangan kedua pihak dan meterai resmi. Persetujuan akun tersimpan; aplikasi belum membubuhkan tanda tangan atau e-Meterai resmi.</div>
+    <div className="notice danger">Persetujuan akun akan dicatat setelah draf berhasil dibuat. Draf tetap memerlukan tanda tangan kedua pihak dan meterai resmi; aplikasi belum membubuhkannya.</div>
     <p>Pengelola: TransRent. Pemilik rental: <strong>{actor.name}</strong>. Surat dibuat otomatis dari data perusahaan dan persetujuan akun ini.</p>
     {error && <div className="notice danger" role="alert">{error}</div>}
     {terms?.schemaReady === false && <div className="notice danger" role="alert">Penyimpanan data belum siap: {terms.schemaMessage} Jalankan pengaturan basis data, kemudian tutup dan buka kembali jendela ini.</div>}

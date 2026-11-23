@@ -1,0 +1,22 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><style>body{margin:0;background:#f0f2f5;font-family:Arial,sans-serif}main{margin:18px auto;width:1000px;background:white;border:1px solid #c7cbd1}header{padding:13px 20px;background:#e8ebef;color:#1c2839;font-size:19px;font-weight:bold}.path{font-size:14px;color:#49576b;margin-top:5px}pre{margin:0;padding:14px 16px;font-family:Consolas,monospace;font-size:16px;line-height:1.3;color:#182333;white-space:pre-wrap;overflow-wrap:anywhere}.n{color:#768499;user-select:none}</style><main><header>Proses Reservasi dan Siklus Rental<div class="path">backend/src/data/store.js · baris 1150–1171</div></header><pre><span class="n">1150</span>  const createReservationDemo = (actor, payload) =&gt; {
+<span class="n">1151</span>    if (actor.role !== &#x27;CUSTOMER&#x27;) {
+<span class="n">1152</span>      const error = new Error(&#x27;Hanya customer yang dapat membuat reservasi.&#x27;);
+<span class="n">1153</span>      error.status = 403;
+<span class="n">1154</span>      throw error;
+<span class="n">1155</span>    }
+<span class="n">1156</span>    const customer = getUser(actor.id);
+<span class="n">1157</span>    if (customer.verificationStatus !== &#x27;VERIFIED&#x27;) {
+<span class="n">1158</span>      const error = new Error(&#x27;Akun pelanggan belum terverifikasi. Reservasi disimpan sebagai konsep sampai verifikasi selesai.&#x27;);
+<span class="n">1159</span>      error.status = 403;
+<span class="n">1160</span>      throw error;
+<span class="n">1161</span>    }
+<span class="n">1162</span>    const vehicle = getVehicle(payload.vehicleId);
+<span class="n">1163</span>    const branch = vehicle &amp;&amp; getBranch(vehicle.branchId);
+<span class="n">1164</span>    if (!vehicle || !branch) {
+<span class="n">1165</span>      const error = new Error(&#x27;Kendaraan atau cabang tidak ditemukan.&#x27;);
+<span class="n">1166</span>      error.status = 404;
+<span class="n">1167</span>      throw error;
+<span class="n">1168</span>    }
+<span class="n">1169</span>    if (!payload.startDate || !payload.endDate || dateOnly(payload.endDate) &lt;= dateOnly(payload.startDate)) {
+<span class="n">1170</span>      const error = new Error(&#x27;Periode rental tidak valid.&#x27;);
+<span class="n">1171</span>      error.status = 400;</pre></main></html>
