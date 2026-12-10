@@ -97,7 +97,7 @@ export const getDatabaseHealth = async () => {
     requiredMigrations: ['010', '011', '012', '013', '014', '015', '016'],
     midtransMigration: '017',
     appliedMigrations: [...versions],
-    ...(schemaReady ? {} : { code: 'MIGRATION_REQUIRED', message: 'Jalankan supabase/transrent-business-update-bundle.sql melalui SQL Editor.' }),
+    ...(schemaReady ? {} : { code: 'MIGRATION_REQUIRED', message: 'Jalankan supabase/transrent-full-schema.sql pada database kosong melalui SQL Editor.' }),
     persistence,
     latencyMs: Date.now() - startedAt,
     rentalCompanyRows: count ?? null

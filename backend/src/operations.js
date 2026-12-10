@@ -37,7 +37,7 @@ export const listPaymentOrders=async actor=>{
 const gatewayRpc = async (name, args) => {
  if(!supabase) fail(503,'MIDTRANS_DATABASE_REQUIRED','Midtrans membutuhkan persistence Supabase dan migration 017.');
  const {data,error}=await supabase.rpc(name,args);
- if(error?.code==='PGRST202')fail(503,'MIDTRANS_MIGRATION_REQUIRED','Jalankan supabase/migrations/017_midtrans_sandbox.sql melalui SQL Editor sebelum mengaktifkan Midtrans.');
+ if(error?.code==='PGRST202')fail(503,'MIDTRANS_MIGRATION_REQUIRED','Schema Midtrans (versi 017) belum terpasang; gunakan supabase/transrent-full-schema.sql.');
  if(error&&/^PT\d{3}$/.test(error.code))fail(Number(error.code.slice(2)),error.message);
  if(error?.code==='23505')fail(409,'PAYMENT_CONFLICT','Transaksi pembayaran sudah diproses atau bertabrakan.');
  if(error)fail(502,error.message);
@@ -48,7 +48,7 @@ const requireMidtransSchema = async () => {
  if(!supabase)return;
  const health=await getDatabaseHealth();
  if(!health.reachable)fail(503,health.code||'DATABASE_UNAVAILABLE',health.message||'Database belum dapat dihubungi.');
- if(!health.midtransSchemaReady)fail(503,'MIDTRANS_MIGRATION_REQUIRED','Jalankan supabase/migrations/017_midtrans_sandbox.sql melalui SQL Editor sebelum mengaktifkan Midtrans.');
+ if(!health.midtransSchemaReady)fail(503,'MIDTRANS_MIGRATION_REQUIRED','Schema Midtrans (versi 017) belum terpasang; gunakan supabase/transrent-full-schema.sql.');
 };
 
 const assertPaymentOrderAccess = (actor, order) => {

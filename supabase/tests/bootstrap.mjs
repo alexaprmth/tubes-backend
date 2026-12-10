@@ -7,10 +7,10 @@ create function auth.uid() returns uuid language sql as 'select null::uuid';crea
 create function st_makepoint(float8,float8) returns text language sql as 'select $1::text||chr(44)||$2::text';
 create function st_setsrid(text,int) returns text language sql as 'select $1';create function st_distance(text,text) returns float8 language sql as 'select 0::float8';
 create schema storage;create table storage.buckets(id text primary key,name text,public boolean);`);
-let sql=await fs.readFile(new URL('../transrent-bootstrap.sql',import.meta.url),'utf8');
+let sql=await fs.readFile(new URL('../transrent-full-schema.sql',import.meta.url),'utf8');
 sql=sql.replace(/create extension[^;]+;/g,'').replaceAll('geography(point, 4326)','geography').replace(/create index[^;]+using gist[^;]+;/g,'');
 await db.exec(sql);
-assert.equal((await db.query('select count(*)::int n from transrent_schema_versions')).rows[0].n,7);
+assert.equal((await db.query('select count(*)::int n from transrent_schema_versions')).rows[0].n,10);
 assert.equal((await db.query('select count(*)::int n from vehicles')).rows[0].n,0);
 assert.equal((await db.query('select count(*)::int n from rental_company_agreements')).rows[0].n,0);
 assert.equal((await db.query("select has_sequence_privilege('service_role','rental_company_agreement_number_seq','USAGE') allowed")).rows[0].allowed,true);
@@ -18,5 +18,5 @@ assert.equal((await db.query("select has_function_privilege('authenticated','tra
 await db.exec(`insert into auth.users values('00000000-0000-4000-8000-000000000001','synthetic@example.invalid','{"name":"Synthetic","role":"CENTRAL_ADMIN"}');`);
 assert.equal((await db.query('select role from profiles')).rows[0].role,'CUSTOMER');
 await assert.rejects(()=>db.exec(sql),e=>e.message.includes('already initialized'));await db.exec('rollback;');
-console.log('PASS: empty bootstrap 001-016 without seeds, role-safe Auth trigger, sequence/RPC grants and initialized-database guard. PostGIS/storage APIs substituted.');
+console.log('PASS: empty full schema 001-021 without seeds, role-safe Auth trigger, sequence/RPC grants and initialized-database guard. PostGIS/storage APIs substituted.');
 await db.close();
